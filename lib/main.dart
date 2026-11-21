@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'app/providers.dart';
 import 'app/router.dart';
 import 'app/theme.dart';
+import 'data/auto_backup.dart';
 import 'data/db_open.dart';
 import 'data/lending.dart';
 import 'features/security/app_lock.dart';
@@ -18,6 +19,8 @@ Future<void> main() async {
   } catch (e) {
     debugPrint('accrual failed: $e');
   }
+  AutoBackup().runIfDue(db); // fire and forget, errors are recorded
+  AppLifecycleListener(onPause: () => AutoBackup().runIfDue(db));
   runApp(ProviderScope(
     overrides: [databaseProvider.overrideWithValue(db)],
     child: const LmsApp(),

@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../app/providers.dart';
 import '../../app/widgets.dart';
+import '../../data/auto_backup.dart';
 import '../../data/backup.dart';
 import '../security/pin_store.dart';
 
@@ -43,6 +44,35 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _autoSetup() async {
+    final auto = AutoBackup();
+    if (await auto.enabled) {
+      await auto.disable();
+      if (mounted) setState(() {});
+      return;
+    }
+    final pass = await _ask('Backup passphrase', 'Passphrase (min 8 characters)', confirm: true);
+    if (pass == null) return;
+    final folder = await AutoBackup.pickFolder();
+    if (folder == null) return;
+    await auto.enable(folderUri: folder, passphrase: pass);
+    setState(() => _busy = true);
+    final ok = await auto.runIfDue(ref.read(databaseProvider), force: true);
+    final err = ok ? null : (await auto.lastError()) ?? 'Backup failed';
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (err != null) showError(context, err);
+  }
+
+  Future<String> _autoStatus() async {
+    final a = AutoBackup();
+    if (!await a.enabled) return 'Off. Pick a Google Drive folder and backups go there by themselves';
+    final err = await a.lastError();
+    final last = await a.lastSuccess();
+    if (err != null) return 'Last attempt failed: $err';
+    return last == null ? 'On, waiting for first backup' : 'On. Last backup ${last.toLocal().toString().substring(0, 16)}';
   }
 
   Future<void> _restore() async {
@@ -103,6 +133,16 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             title: const Text('Create encrypted backup'),
             subtitle: const Text('Share it to Google Drive or anywhere'),
             onTap: _busy ? null : _backup,
+          ),
+          FutureBuilder<String>(
+            future: _autoStatus(),
+            builder: (_, snap) => ListTile(
+              leading: const Icon(Icons.cloud_sync_outlined),
+              title: const Text('Automatic backup to Drive folder'),
+              subtitle: Text(snap.data ?? '...'),
+              trailing: snap.data?.startsWith('Off') == false ? const Text('Turn off') : null,
+              onTap: _busy ? null : _autoSetup,
+            ),
           ),
           ListTile(
             leading: const Icon(Icons.restore),
