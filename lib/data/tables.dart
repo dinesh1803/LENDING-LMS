@@ -45,3 +45,103 @@ class AuditLogs extends Table {
   TextColumn get detail => text().nullable()();
   DateTimeColumn get at => dateTime()();
 }
+
+// ---------------------------------------------------------------------------
+// Schema v2: loans, ledger, collections, due-sheet snapshots, settings.
+// Dates are stored as integer day numbers (days since 1970-01-01 UTC) so they
+// never shift with time zones; see lib/core/finance/day.dart.
+// ---------------------------------------------------------------------------
+
+enum LoanStatus { active, closed }
+
+enum RepaymentMode { flexible, fixedMonthly, fixedPlusExtra }
+
+@TableIndex(name: 'idx_loans_borrower', columns: {#borrowerId})
+@TableIndex(name: 'idx_loans_status', columns: {#status})
+class Loans extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get borrowerId => integer().references(Borrowers, #id)();
+  IntColumn get startDay => integer()();
+  IntColumn get dueDay => integer()(); // 1..31, clamped to month end
+  IntColumn get method => integer()(); // InterestMethod.index
+  IntColumn get repaymentMode => integer()(); // RepaymentMode.index
+  IntColumn get monthlyPrincipalPaise => integer().nullable()();
+
+  /// Interest is accounted for up to this day (start day, or migration date).
+  IntColumn get accruedThroughDay => integer()();
+  IntColumn get status => integer().clientDefault(() => LoanStatus.active.index)();
+  BoolColumn get isOpeningBalance => boolean().withDefault(const Constant(false))();
+  TextColumn get notes => text().nullable()();
+  DateTimeColumn get createdAt => dateTime()();
+  IntColumn get closedDay => integer().nullable()();
+}
+
+/// Rate history: a loan's rate on a day is the latest term with
+/// effectiveFromDay <= day. Terms are only ever added.
+@TableIndex(name: 'idx_rates_loan', columns: {#loanId})
+class LoanRates extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get loanId => integer().references(Loans, #id)();
+  IntColumn get effectiveFromDay => integer()();
+  IntColumn get rateBp => integer()();
+  DateTimeColumn get createdAt => dateTime()();
+}
+
+/// Append-only (enforced by database triggers). Corrections are new rows.
+@TableIndex(name: 'idx_ledger_loan', columns: {#loanId, #effectiveDay})
+class LedgerEntries extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get loanId => integer().references(Loans, #id)();
+  IntColumn get type => integer()(); // TxType.index
+  IntColumn get amountPaise => integer()();
+  IntColumn get effectiveDay => integer()();
+  IntColumn get reversesId => integer().nullable().references(LedgerEntries, #id)();
+
+  /// For interest accruals: the due day the interest belongs to. A partial
+  /// unique index makes a second accrual for the same loan+period impossible.
+  IntColumn get periodEndDay => integer().nullable()();
+  IntColumn get collectionId => integer().nullable()();
+  IntColumn get batchId => integer().nullable()();
+  TextColumn get note => text().nullable()();
+  DateTimeColumn get createdAt => dateTime()();
+}
+
+@TableIndex(name: 'idx_collections_loan', columns: {#loanId})
+@TableIndex(name: 'idx_collections_day', columns: {#day})
+class Collections extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get loanId => integer().references(Loans, #id)();
+  IntColumn get borrowerId => integer().references(Borrowers, #id)();
+  IntColumn get day => integer()();
+  IntColumn get interestPaise => integer()();
+  IntColumn get principalPaise => integer()();
+  TextColumn get paymentMode => text().withDefault(const Constant('Cash'))();
+  TextColumn get note => text().nullable()();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get reversedAt => dateTime().nullable()();
+}
+
+/// Frozen copy of what was due for a month, so later edits never rewrite
+/// history.
+@TableIndex(name: 'idx_snap_month', columns: {#month})
+class DueSnapshots extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get month => text()(); // yyyy-MM
+  IntColumn get loanId => integer()();
+  IntColumn get borrowerId => integer()();
+  TextColumn get borrowerName => text()();
+  IntColumn get groupId => integer().nullable()();
+  TextColumn get groupName => text().nullable()();
+  IntColumn get dueDay => integer()();
+  IntColumn get interestDuePaise => integer()();
+  IntColumn get principalDuePaise => integer()();
+  IntColumn get outstandingPrincipalPaise => integer()();
+  DateTimeColumn get generatedAt => dateTime()();
+}
+
+class AppSettings extends Table {
+  TextColumn get key => text()();
+  TextColumn get value => text()();
+  @override
+  Set<Column> get primaryKey => {key};
+}
