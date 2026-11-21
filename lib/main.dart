@@ -6,6 +6,8 @@ import 'app/router.dart';
 import 'app/theme.dart';
 import 'data/db_open.dart';
 import 'data/lending.dart';
+import 'features/security/app_lock.dart';
+import 'features/security/pin_store.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -38,5 +40,6 @@ class _LmsAppState extends State<LmsApp> {
         theme: buildTheme(Brightness.light),
         darkTheme: buildTheme(Brightness.dark),
         routerConfig: _router,
+        builder: (context, child) => AppLockGate(store: PinStore(), child: child!),
       );
 }

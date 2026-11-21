@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'app_database.dart';
+import 'backup.dart';
 
 /// Generates and keeps the 256-bit database key in the Android Keystore
 /// (via EncryptedSharedPreferences in flutter_secure_storage).
@@ -46,6 +47,7 @@ QueryExecutor encryptedExecutor(File file, String hexKey) {
 Future<AppDatabase> openAppDatabase() async {
   final dir = await getApplicationSupportDirectory();
   final file = File(p.join(dir.path, 'lms.db'));
+  await BackupService.applyPendingRestore(dir, const FlutterSecureStorage());
   final key = await DbKeyStore().getOrCreateHexKey();
   return AppDatabase(encryptedExecutor(file, key));
 }

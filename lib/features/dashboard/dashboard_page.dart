@@ -20,7 +20,9 @@ class DashboardPage extends ConsumerWidget {
     final interest = bals.fold<int>(0, (s, b) => s + b.interest);
     return Scaffold(
       body: CustomScrollView(slivers: [
-        SliverAppBar.large(title: const Text('Lending')),
+        SliverAppBar.large(title: const Text('Lending'), actions: [
+          IconButton(tooltip: 'Settings and backup', icon: const Icon(Icons.settings_outlined), onPressed: () => context.push('/settings')),
+        ]),
         SliverPadding(
           padding: kPagePadding,
           sliver: SliverList.list(children: [
