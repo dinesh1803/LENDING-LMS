@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'format.dart';
 import 'theme.dart';
 
 bool reduceMotion(BuildContext context) =>
@@ -23,7 +24,10 @@ class FadeSlideIn extends StatelessWidget {
       curve: Curves.easeOutCubic,
       builder: (context, t, child) => Opacity(
         opacity: t,
-        child: Transform.translate(offset: Offset(0, (1 - t) * 14), child: child),
+        child: Transform.translate(
+          offset: Offset(0, (1 - t) * 14),
+          child: child,
+        ),
       ),
       child: child,
     );
@@ -48,6 +52,74 @@ class CountUpText extends StatelessWidget {
   }
 }
 
+/// Rupee amount that rolls smoothly from its previous value to the new one.
+class AnimatedMoney extends StatefulWidget {
+  const AnimatedMoney(
+    this.paise, {
+    super.key,
+    this.style,
+    this.compact = false,
+  });
+  final int paise;
+  final TextStyle? style;
+  final bool compact;
+  @override
+  State<AnimatedMoney> createState() => _AnimatedMoneyState();
+}
+
+class _AnimatedMoneyState extends State<AnimatedMoney> {
+  late int _from = widget.paise;
+  @override
+  void didUpdateWidget(AnimatedMoney old) {
+    super.didUpdateWidget(old);
+    _from = old.paise;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (reduceMotion(context)) {
+      return Text(
+        inr(widget.paise, compact: widget.compact),
+        style: widget.style,
+      );
+    }
+    return TweenAnimationBuilder<double>(
+      key: ValueKey(widget.paise),
+      tween: Tween(begin: _from.toDouble(), end: widget.paise.toDouble()),
+      duration: const Duration(milliseconds: 600),
+      curve: Curves.easeOutCubic,
+      builder: (_, v, _) =>
+          Text(inr(v.round(), compact: widget.compact), style: widget.style),
+    );
+  }
+}
+
+/// Gentle scale-down while pressed, for tappable cards.
+class Pressable extends StatefulWidget {
+  const Pressable({super.key, required this.child});
+  final Widget child;
+  @override
+  State<Pressable> createState() => _PressableState();
+}
+
+class _PressableState extends State<Pressable> {
+  bool _down = false;
+  @override
+  Widget build(BuildContext context) {
+    if (reduceMotion(context)) return widget.child;
+    return Listener(
+      onPointerDown: (_) => setState(() => _down = true),
+      onPointerUp: (_) => setState(() => _down = false),
+      onPointerCancel: (_) => setState(() => _down = false),
+      child: AnimatedScale(
+        scale: _down ? .98 : 1,
+        duration: const Duration(milliseconds: 120),
+        child: widget.child,
+      ),
+    );
+  }
+}
+
 class Avatar extends StatelessWidget {
   const Avatar({super.key, required this.name, this.radius = 24, this.heroTag});
   final String name;
@@ -67,9 +139,10 @@ class Avatar extends StatelessWidget {
       radius: radius,
       backgroundColor: scheme.primaryContainer,
       foregroundColor: scheme.onPrimaryContainer,
-      child: Text(initials,
-          style: TextStyle(
-              fontWeight: FontWeight.w700, fontSize: radius * .7)),
+      child: Text(
+        initials,
+        style: TextStyle(fontWeight: FontWeight.w700, fontSize: radius * .7),
+      ),
     );
     return heroTag == null ? avatar : Hero(tag: heroTag!, child: avatar);
   }
@@ -95,25 +168,32 @@ class EmptyState extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.all(32),
         child: FadeSlideIn(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Container(
-              padding: const EdgeInsets.all(22),
-              decoration: BoxDecoration(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(22),
+                decoration: BoxDecoration(
                   color: t.colorScheme.primaryContainer.withValues(alpha: .6),
-                  shape: BoxShape.circle),
-              child: Icon(icon, size: 40, color: t.colorScheme.primary),
-            ),
-            const SizedBox(height: 18),
-            Text(title, style: t.textTheme.titleMedium),
-            if (message != null) ...[
-              const SizedBox(height: 6),
-              Text(message!,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, size: 40, color: t.colorScheme.primary),
+              ),
+              const SizedBox(height: 18),
+              Text(title, style: t.textTheme.titleMedium),
+              if (message != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  message!,
                   textAlign: TextAlign.center,
-                  style: t.textTheme.bodyMedium
-                      ?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+                  style: t.textTheme.bodyMedium?.copyWith(
+                    color: t.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+              if (action != null) ...[const SizedBox(height: 18), action!],
             ],
-            if (action != null) ...[const SizedBox(height: 18), action!],
-          ]),
+          ),
         ),
       ),
     );
@@ -123,10 +203,12 @@ class EmptyState extends StatelessWidget {
 void showError(BuildContext context, Object error) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(
-      content: Text(error.toString()),
-      backgroundColor: Theme.of(context).colorScheme.error,
-    ));
+    ..showSnackBar(
+      SnackBar(
+        content: Text(error.toString()),
+        backgroundColor: Theme.of(context).colorScheme.error,
+      ),
+    );
 }
 
 const kPagePadding = EdgeInsets.symmetric(horizontal: Tokens.gutter);

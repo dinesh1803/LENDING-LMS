@@ -6,7 +6,12 @@ import 'pin_store.dart';
 
 /// Wraps the app. Locks on start and after [timeout] in the background.
 class AppLockGate extends StatefulWidget {
-  const AppLockGate({super.key, required this.child, required this.store, this.timeout = const Duration(seconds: 30)});
+  const AppLockGate({
+    super.key,
+    required this.child,
+    required this.store,
+    this.timeout = const Duration(seconds: 30),
+  });
   final Widget child;
   final PinStore store;
   final Duration timeout;
@@ -23,7 +28,11 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.store.isSet.then((set) {
-      if (mounted) setState(() { _locked = set; _checked = true; });
+      if (mounted)
+        setState(() {
+          _locked = set;
+          _checked = true;
+        });
     });
   }
 
@@ -39,17 +48,26 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
     if (s == AppLifecycleState.resumed && _pausedAt != null) {
       final away = DateTime.now().difference(_pausedAt!);
       _pausedAt = null;
-      if (away >= widget.timeout && await widget.store.isSet && mounted) setState(() => _locked = true);
+      if (away >= widget.timeout && await widget.store.isSet && mounted)
+        setState(() => _locked = true);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     if (!_checked) return const ColoredBox(color: Colors.black);
-    return Stack(children: [
-      widget.child,
-      if (_locked) Positioned.fill(child: LockScreen(store: widget.store, onUnlock: () => setState(() => _locked = false))),
-    ]);
+    return Stack(
+      children: [
+        widget.child,
+        if (_locked)
+          Positioned.fill(
+            child: LockScreen(
+              store: widget.store,
+              onUnlock: () => setState(() => _locked = false),
+            ),
+          ),
+      ],
+    );
   }
 }
 
@@ -95,7 +113,11 @@ class _LockScreenState extends State<LockScreen> {
     } else {
       final n = await widget.store.failures;
       _c.clear();
-      if (mounted) setState(() => _err = 'Wrong PIN${n >= 3 ? ' ($n tries). Use device unlock below.' : ''}');
+      if (mounted)
+        setState(
+          () => _err =
+              'Wrong PIN${n >= 3 ? ' ($n tries). Use device unlock below.' : ''}',
+        );
     }
   }
 
@@ -110,25 +132,45 @@ class _LockScreenState extends State<LockScreen> {
             padding: const EdgeInsets.all(32),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 320),
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                Icon(Icons.lock_outline, size: 48, color: t.colorScheme.primary),
-                const SizedBox(height: 16),
-                Text('Enter PIN', style: t.textTheme.titleLarge),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: _c,
-                  autofocus: true,
-                  obscureText: true,
-                  textAlign: TextAlign.center,
-                  keyboardType: TextInputType.number,
-                  maxLength: 8,
-                  decoration: InputDecoration(errorText: _err, counterText: ''),
-                  onSubmitted: (_) => _submit(),
-                ),
-                const SizedBox(height: 12),
-                SizedBox(width: double.infinity, child: FilledButton(onPressed: _submit, child: const Text('Unlock'))),
-                TextButton.icon(onPressed: _device, icon: const Icon(Icons.fingerprint), label: const Text('Use fingerprint / device lock')),
-              ]),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.lock_outline,
+                    size: 48,
+                    color: t.colorScheme.primary,
+                  ),
+                  const SizedBox(height: 16),
+                  Text('Enter PIN', style: t.textTheme.titleLarge),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: _c,
+                    autofocus: true,
+                    obscureText: true,
+                    textAlign: TextAlign.center,
+                    keyboardType: TextInputType.number,
+                    maxLength: 8,
+                    decoration: InputDecoration(
+                      errorText: _err,
+                      counterText: '',
+                    ),
+                    onSubmitted: (_) => _submit(),
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: _submit,
+                      child: const Text('Unlock'),
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: _device,
+                    icon: const Icon(Icons.fingerprint),
+                    label: const Text('Use fingerprint / device lock'),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

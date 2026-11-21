@@ -16,7 +16,7 @@ enum InterestMethod {
 /// A rate in force from [effectiveFrom] (inclusive).
 class RateTerm {
   RateTerm(DateTime effectiveFrom, this.rateBp)
-      : effectiveFrom = dateOnly(effectiveFrom);
+    : effectiveFrom = dateOnly(effectiveFrom);
   final DateTime effectiveFrom;
   final RateBp rateBp;
 }
@@ -117,9 +117,8 @@ Paise cycleInterest({
       for (var i = 0; i < sorted.length - 1; i++) {
         final a = sorted[i];
         final days = daysBetween(a, sorted[i + 1]);
-        numerator += principalOn(openingPrincipal, changes, a) *
-            rateOn(rates, a) *
-            days;
+        numerator +=
+            principalOn(openingPrincipal, changes, a) * rateOn(rates, a) * days;
       }
       return divRoundHalfUp(numerator, 10000 * cycle.lengthDays);
   }
@@ -143,11 +142,13 @@ List<Cycle> dueCycles({
   var end = nextDueAfter(start, dueDay);
   while (!end.isAfter(limit)) {
     if (!alreadyPostedEnds.contains(end)) {
-      out.add(Cycle(
-        nominalStart: previousDue(end, dueDay),
-        accrueFrom: start,
-        end: end,
-      ));
+      out.add(
+        Cycle(
+          nominalStart: previousDue(end, dueDay),
+          accrueFrom: start,
+          end: end,
+        ),
+      );
     }
     start = end;
     end = nextDueAfter(start, dueDay);

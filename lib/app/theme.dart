@@ -20,17 +20,21 @@ ThemeData buildTheme(Brightness brightness) {
   final base = ThemeData(useMaterial3: true, colorScheme: scheme);
   return base.copyWith(
     scaffoldBackgroundColor: scheme.surface,
-    pageTransitionsTheme: const PageTransitionsTheme(builders: {
-      TargetPlatform.android: SharedAxisPageTransitionsBuilder(
-        transitionType: SharedAxisTransitionType.horizontal,
-      ),
-    }),
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: {
+        TargetPlatform.android: SharedAxisPageTransitionsBuilder(
+          transitionType: SharedAxisTransitionType.horizontal,
+        ),
+      },
+    ),
     appBarTheme: AppBarTheme(
       backgroundColor: scheme.surface,
       surfaceTintColor: Colors.transparent,
       centerTitle: false,
-      titleTextStyle: base.textTheme.titleLarge
-          ?.copyWith(fontWeight: FontWeight.w700, color: scheme.onSurface),
+      titleTextStyle: base.textTheme.titleLarge?.copyWith(
+        fontWeight: FontWeight.w700,
+        color: scheme.onSurface,
+      ),
     ),
     cardTheme: CardThemeData(
       elevation: 0,

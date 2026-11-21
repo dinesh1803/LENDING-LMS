@@ -8,10 +8,16 @@ import 'backup.dart';
 enum BackupHealth { off, failing, stale, ok }
 
 /// Pure so it can be tested: what should the app tell the user about backups?
-BackupHealth backupHealth({required bool enabled, DateTime? last, String? error, required DateTime now}) {
+BackupHealth backupHealth({
+  required bool enabled,
+  DateTime? last,
+  String? error,
+  required DateTime now,
+}) {
   if (!enabled) return BackupHealth.off;
   if (error != null) return BackupHealth.failing;
-  if (last == null || now.difference(last) > const Duration(days: 3)) return BackupHealth.stale;
+  if (last == null || now.difference(last) > const Duration(days: 3))
+    return BackupHealth.stale;
   return BackupHealth.ok;
 }
 
@@ -20,7 +26,8 @@ BackupHealth backupHealth({required bool enabled, DateTime? last, String? error,
 /// encrypted backup there. No Google Cloud project or API key is involved.
 /// Drive's own app uploads the file.
 class AutoBackup {
-  AutoBackup({FlutterSecureStorage? storage}) : _s = storage ?? const FlutterSecureStorage();
+  AutoBackup({FlutterSecureStorage? storage})
+    : _s = storage ?? const FlutterSecureStorage();
   final FlutterSecureStorage _s;
 
   static const _kFolder = 'lms_auto_folder';
@@ -39,11 +46,19 @@ class AutoBackup {
   Future<String?> lastError() => _s.read(key: _kErr);
 
   Future<BackupHealth> health() async => backupHealth(
-      enabled: await enabled, last: await lastSuccess(), error: await lastError(), now: DateTime.now());
+    enabled: await enabled,
+    last: await lastSuccess(),
+    error: await lastError(),
+    now: DateTime.now(),
+  );
 
-  Future<bool> get enabled async => await folder() != null && await _s.read(key: _kPass) != null;
+  Future<bool> get enabled async =>
+      await folder() != null && await _s.read(key: _kPass) != null;
 
-  Future<void> enable({required String folderUri, required String passphrase}) async {
+  Future<void> enable({
+    required String folderUri,
+    required String passphrase,
+  }) async {
     await _s.write(key: _kFolder, value: folderUri);
     await _s.write(key: _kPass, value: passphrase);
     await _s.delete(key: _kErr);
@@ -56,7 +71,10 @@ class AutoBackup {
   }
 
   /// Opens Android's folder picker. Returns null if cancelled.
-  static Future<String?> pickFolder() async => (await SafUtil().pickDirectory(writePermission: true, persistablePermission: true))?.uri;
+  static Future<String?> pickFolder() async => (await SafUtil().pickDirectory(
+    writePermission: true,
+    persistablePermission: true,
+  ))?.uri;
 
   /// Writes a backup if enabled and the last one is older than [minGap]
   /// (or [force]). Never throws: failures are stored and shown in Settings.
@@ -66,19 +84,30 @@ class AutoBackup {
       final pass = await _s.read(key: _kPass);
       if (folder == null || pass == null) return false;
       final last = await lastSuccess();
-      if (!force && last != null && DateTime.now().difference(last) < minGap) return false;
+      if (!force && last != null && DateTime.now().difference(last) < minGap)
+        return false;
 
       final file = await BackupService(db).createBackup(pass);
       final d = DateTime.now();
-      final name = 'lms-backup-${d.year}-${_pad(d.month)}-${_pad(d.day)}.lmsbackup';
-      await SafStream().writeFileBytes(folder, name, 'application/octet-stream', await file.readAsBytes(), overwrite: true);
+      final name =
+          'lms-backup-${d.year}-${_pad(d.month)}-${_pad(d.day)}.lmsbackup';
+      await SafStream().writeFileBytes(
+        folder,
+        name,
+        'application/octet-stream',
+        await file.readAsBytes(),
+        overwrite: true,
+      );
       await file.delete();
       await _prune(folder);
       await _s.write(key: _kLast, value: d.toIso8601String());
       await _s.delete(key: _kErr);
       return true;
     } catch (e) {
-      await _s.write(key: _kErr, value: '${DateTime.now().toIso8601String()} $e');
+      await _s.write(
+        key: _kErr,
+        value: '${DateTime.now().toIso8601String()} $e',
+      );
       return false;
     }
   }
@@ -87,10 +116,18 @@ class AutoBackup {
 
   Future<void> _prune(String folder) async {
     final util = SafUtil();
-    final files = (await util.list(folder))
-        .where((f) => !f.isDir && f.name.startsWith('lms-backup-') && f.name.endsWith('.lmsbackup'))
-        .toList()
-      ..sort((a, b) => b.name.compareTo(a.name)); // date in the name sorts newest first
+    final files =
+        (await util.list(folder))
+            .where(
+              (f) =>
+                  !f.isDir &&
+                  f.name.startsWith('lms-backup-') &&
+                  f.name.endsWith('.lmsbackup'),
+            )
+            .toList()
+          ..sort(
+            (a, b) => b.name.compareTo(a.name),
+          ); // date in the name sorts newest first
     for (final f in files.skip(keep)) {
       await util.delete(f.uri, false);
     }

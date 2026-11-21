@@ -29,8 +29,9 @@ class Borrowers extends Table {
   TextColumn get photoPath => text().nullable()();
   IntColumn get groupId =>
       integer().nullable().references(BorrowerGroups, #id)();
-  IntColumn get status => intEnum<BorrowerStatus>()
-      .clientDefault(() => BorrowerStatus.active.index)();
+  IntColumn get status => intEnum<BorrowerStatus>().clientDefault(
+    () => BorrowerStatus.active.index,
+  )();
   DateTimeColumn get createdAt => dateTime()();
   DateTimeColumn get updatedAt => dateTime()();
 }
@@ -69,8 +70,10 @@ class Loans extends Table {
 
   /// Interest is accounted for up to this day (start day, or migration date).
   IntColumn get accruedThroughDay => integer()();
-  IntColumn get status => integer().clientDefault(() => LoanStatus.active.index)();
-  BoolColumn get isOpeningBalance => boolean().withDefault(const Constant(false))();
+  IntColumn get status =>
+      integer().clientDefault(() => LoanStatus.active.index)();
+  BoolColumn get isOpeningBalance =>
+      boolean().withDefault(const Constant(false))();
   TextColumn get notes => text().nullable()();
   DateTimeColumn get createdAt => dateTime()();
   IntColumn get closedDay => integer().nullable()();
@@ -95,7 +98,8 @@ class LedgerEntries extends Table {
   IntColumn get type => integer()(); // TxType.index
   IntColumn get amountPaise => integer()();
   IntColumn get effectiveDay => integer()();
-  IntColumn get reversesId => integer().nullable().references(LedgerEntries, #id)();
+  IntColumn get reversesId =>
+      integer().nullable().references(LedgerEntries, #id)();
 
   /// For interest accruals: the due day the interest belongs to. A partial
   /// unique index makes a second accrual for the same loan+period impossible.

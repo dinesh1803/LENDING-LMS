@@ -22,14 +22,18 @@ Future<void> main() async {
   }
   Reminders.reschedule(db);
   AutoBackup().runIfDue(db); // fire and forget, errors are recorded
-  AppLifecycleListener(onPause: () {
-    AutoBackup().runIfDue(db);
-    Reminders.reschedule(db);
-  });
-  runApp(ProviderScope(
-    overrides: [databaseProvider.overrideWithValue(db)],
-    child: const LmsApp(),
-  ));
+  AppLifecycleListener(
+    onPause: () {
+      AutoBackup().runIfDue(db);
+      Reminders.reschedule(db);
+    },
+  );
+  runApp(
+    ProviderScope(
+      overrides: [databaseProvider.overrideWithValue(db)],
+      child: const LmsApp(),
+    ),
+  );
 }
 
 class LmsApp extends StatefulWidget {
@@ -43,11 +47,11 @@ class _LmsAppState extends State<LmsApp> {
 
   @override
   Widget build(BuildContext context) => MaterialApp.router(
-        title: 'Lending',
-        debugShowCheckedModeBanner: false,
-        theme: buildTheme(Brightness.light),
-        darkTheme: buildTheme(Brightness.dark),
-        routerConfig: _router,
-        builder: (context, child) => AppLockGate(store: PinStore(), child: child!),
-      );
+    title: 'Lending',
+    debugShowCheckedModeBanner: false,
+    theme: buildTheme(Brightness.light),
+    darkTheme: buildTheme(Brightness.dark),
+    routerConfig: _router,
+    builder: (context, child) => AppLockGate(store: PinStore(), child: child!),
+  );
 }

@@ -4,17 +4,19 @@ import 'tables.dart';
 
 part 'app_database.g.dart';
 
-@DriftDatabase(tables: [
-  Borrowers,
-  BorrowerGroups,
-  AuditLogs,
-  Loans,
-  LoanRates,
-  LedgerEntries,
-  Collections,
-  DueSnapshots,
-  AppSettings,
-])
+@DriftDatabase(
+  tables: [
+    Borrowers,
+    BorrowerGroups,
+    AuditLogs,
+    Loans,
+    LoanRates,
+    LedgerEntries,
+    Collections,
+    DueSnapshots,
+    AppSettings,
+  ],
+)
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
@@ -42,38 +44,39 @@ class AppDatabase extends _$AppDatabase {
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
-        onCreate: (m) async {
-          await m.createAll();
-          for (final s in guardStatements) {
-            await customStatement(s);
-          }
-        },
-        onUpgrade: (m, from, to) async {
-          if (from < 2) {
-            await m.createTable(loans);
-            await m.createTable(loanRates);
-            await m.createTable(ledgerEntries);
-            await m.createTable(collections);
-            await m.createTable(dueSnapshots);
-            await m.createTable(appSettings);
-            for (final i in allSchemaEntities
-                .whereType<Index>()
-                .where((i) => i.entityName.startsWith('idx_') &&
-                    (i.entityName.contains('loans') ||
-                        i.entityName.contains('rates') ||
-                        i.entityName.contains('ledger') ||
-                        i.entityName.contains('collections') ||
-                        i.entityName.contains('snap')))) {
-              await m.create(i);
-            }
-            for (final s in guardStatements) {
-              await customStatement(s);
-            }
-          }
-        },
-        beforeOpen: (details) async {
-          await customStatement('PRAGMA foreign_keys = ON');
-          await customStatement('PRAGMA journal_mode = WAL');
-        },
-      );
+    onCreate: (m) async {
+      await m.createAll();
+      for (final s in guardStatements) {
+        await customStatement(s);
+      }
+    },
+    onUpgrade: (m, from, to) async {
+      if (from < 2) {
+        await m.createTable(loans);
+        await m.createTable(loanRates);
+        await m.createTable(ledgerEntries);
+        await m.createTable(collections);
+        await m.createTable(dueSnapshots);
+        await m.createTable(appSettings);
+        for (final i in allSchemaEntities.whereType<Index>().where(
+          (i) =>
+              i.entityName.startsWith('idx_') &&
+              (i.entityName.contains('loans') ||
+                  i.entityName.contains('rates') ||
+                  i.entityName.contains('ledger') ||
+                  i.entityName.contains('collections') ||
+                  i.entityName.contains('snap')),
+        )) {
+          await m.create(i);
+        }
+        for (final s in guardStatements) {
+          await customStatement(s);
+        }
+      }
+    },
+    beforeOpen: (details) async {
+      await customStatement('PRAGMA foreign_keys = ON');
+      await customStatement('PRAGMA journal_mode = WAL');
+    },
+  );
 }

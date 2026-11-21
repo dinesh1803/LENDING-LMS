@@ -56,12 +56,23 @@ class _FormState extends ConsumerState<BorrowerFormPage> {
     try {
       if (widget.borrowerId == null) {
         await repo.create(
-            name: _name.text, mobile: _mobile.text, alternateMobile: _alt.text,
-            address: _address.text, notes: _notes.text, groupId: _groupId);
+          name: _name.text,
+          mobile: _mobile.text,
+          alternateMobile: _alt.text,
+          address: _address.text,
+          notes: _notes.text,
+          groupId: _groupId,
+        );
       } else {
-        await repo.update(widget.borrowerId!,
-            name: _name.text, mobile: _mobile.text, alternateMobile: _alt.text,
-            address: _address.text, notes: _notes.text, groupId: _groupId);
+        await repo.update(
+          widget.borrowerId!,
+          name: _name.text,
+          mobile: _mobile.text,
+          alternateMobile: _alt.text,
+          address: _address.text,
+          notes: _notes.text,
+          groupId: _groupId,
+        );
       }
       if (mounted) context.pop();
     } catch (e) {
@@ -77,41 +88,73 @@ class _FormState extends ConsumerState<BorrowerFormPage> {
     final groups = ref.watch(activeGroupsProvider).value ?? const [];
     final gap = const SizedBox(height: 14);
     return Scaffold(
-      appBar: AppBar(title: Text(widget.borrowerId == null ? 'New borrower' : 'Edit borrower')),
+      appBar: AppBar(
+        title: Text(
+          widget.borrowerId == null ? 'New borrower' : 'Edit borrower',
+        ),
+      ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : ListView(padding: const EdgeInsets.all(16), children: [
-              TextField(controller: _name, textCapitalization: TextCapitalization.words,
-                  decoration: const InputDecoration(labelText: 'Name *')),
-              gap,
-              TextField(controller: _mobile, keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(labelText: 'Mobile')),
-              gap,
-              TextField(controller: _alt, keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(labelText: 'Alternate mobile')),
-              gap,
-              DropdownButtonFormField<int?>(
-                initialValue: groups.any((g) => g.id == _groupId) ? _groupId : null,
-                decoration: const InputDecoration(labelText: 'Group'),
-                items: [
-                  const DropdownMenuItem(value: null, child: Text('No group')),
-                  for (final g in groups) DropdownMenuItem(value: g.id, child: Text(g.name)),
-                ],
-                onChanged: (v) => setState(() => _groupId = v),
-              ),
-              gap,
-              TextField(controller: _address, maxLines: 2,
-                  decoration: const InputDecoration(labelText: 'Address')),
-              gap,
-              TextField(controller: _notes, maxLines: 3,
-                  decoration: const InputDecoration(labelText: 'Notes')),
-              const SizedBox(height: 22),
-              FilledButton(
-                onPressed: _saving ? null : _save,
-                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-                child: Text(_saving ? 'Saving…' : 'Save'),
-              ),
-            ]),
+          : ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                TextField(
+                  controller: _name,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: const InputDecoration(labelText: 'Name *'),
+                ),
+                gap,
+                TextField(
+                  controller: _mobile,
+                  keyboardType: TextInputType.phone,
+                  decoration: const InputDecoration(labelText: 'Mobile'),
+                ),
+                gap,
+                TextField(
+                  controller: _alt,
+                  keyboardType: TextInputType.phone,
+                  decoration: const InputDecoration(
+                    labelText: 'Alternate mobile',
+                  ),
+                ),
+                gap,
+                DropdownButtonFormField<int?>(
+                  initialValue: groups.any((g) => g.id == _groupId)
+                      ? _groupId
+                      : null,
+                  decoration: const InputDecoration(labelText: 'Group'),
+                  items: [
+                    const DropdownMenuItem(
+                      value: null,
+                      child: Text('No group'),
+                    ),
+                    for (final g in groups)
+                      DropdownMenuItem(value: g.id, child: Text(g.name)),
+                  ],
+                  onChanged: (v) => setState(() => _groupId = v),
+                ),
+                gap,
+                TextField(
+                  controller: _address,
+                  maxLines: 2,
+                  decoration: const InputDecoration(labelText: 'Address'),
+                ),
+                gap,
+                TextField(
+                  controller: _notes,
+                  maxLines: 3,
+                  decoration: const InputDecoration(labelText: 'Notes'),
+                ),
+                const SizedBox(height: 22),
+                FilledButton(
+                  onPressed: _saving ? null : _save,
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(52),
+                  ),
+                  child: Text(_saving ? 'Saving…' : 'Save'),
+                ),
+              ],
+            ),
     );
   }
 }

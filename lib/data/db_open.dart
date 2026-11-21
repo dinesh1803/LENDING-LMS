@@ -17,7 +17,7 @@ import 'backup.dart';
 /// a separate user passphrase so they can be restored on a new phone.
 class DbKeyStore {
   DbKeyStore([FlutterSecureStorage? storage])
-      : _storage = storage ?? const FlutterSecureStorage();
+    : _storage = storage ?? const FlutterSecureStorage();
   final FlutterSecureStorage _storage;
   static const _keyName = 'lms_db_key_v1';
 
@@ -25,9 +25,10 @@ class DbKeyStore {
     final existing = await _storage.read(key: _keyName);
     if (existing != null) return existing;
     final rnd = Random.secure();
-    final hex = List.generate(32, (_) => rnd.nextInt(256))
-        .map((b) => b.toRadixString(16).padLeft(2, '0'))
-        .join();
+    final hex = List.generate(
+      32,
+      (_) => rnd.nextInt(256),
+    ).map((b) => b.toRadixString(16).padLeft(2, '0')).join();
     await _storage.write(key: _keyName, value: hex);
     return hex;
   }

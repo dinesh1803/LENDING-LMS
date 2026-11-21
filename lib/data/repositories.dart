@@ -44,14 +44,21 @@ class BorrowerRepository {
   final AppDatabase _db;
 
   Future<void> _audit(
-      String action, int id, Map<String, Object?> detail) async {
-    await _db.into(_db.auditLogs).insert(AuditLogsCompanion.insert(
-          entity: 'borrower',
-          entityId: id,
-          action: action,
-          detail: Value(jsonEncode(detail)),
-          at: DateTime.now(),
-        ));
+    String action,
+    int id,
+    Map<String, Object?> detail,
+  ) async {
+    await _db
+        .into(_db.auditLogs)
+        .insert(
+          AuditLogsCompanion.insert(
+            entity: 'borrower',
+            entityId: id,
+            action: action,
+            detail: Value(jsonEncode(detail)),
+            at: DateTime.now(),
+          ),
+        );
   }
 
   /// Live, paginated list. Increase [limit] to load more (keyset-free but
@@ -63,8 +70,10 @@ class BorrowerRepository {
     int limit = 50,
   }) {
     final q = _db.select(_db.borrowers).join([
-      leftOuterJoin(_db.borrowerGroups,
-          _db.borrowerGroups.id.equalsExp(_db.borrowers.groupId)),
+      leftOuterJoin(
+        _db.borrowerGroups,
+        _db.borrowerGroups.id.equalsExp(_db.borrowers.groupId),
+      ),
     ]);
     q.where(_db.borrowers.status.equalsValue(status));
     switch (group.kind) {
@@ -76,9 +85,11 @@ class BorrowerRepository {
     final term = query.trim().replaceAll(RegExp(r'[%_\\]'), '');
     if (term.isNotEmpty) {
       final like = '%$term%';
-      final codeNum =
-          int.tryParse(term.toUpperCase().replaceFirst(RegExp(r'^B-?'), ''));
-      Expression<bool> cond = _db.borrowers.name.like(like) |
+      final codeNum = int.tryParse(
+        term.toUpperCase().replaceFirst(RegExp(r'^B-?'), ''),
+      );
+      Expression<bool> cond =
+          _db.borrowers.name.like(like) |
           _db.borrowers.mobile.like(like) |
           _db.borrowers.alternateMobile.like(like);
       if (codeNum != null) cond = cond | _db.borrowers.id.equals(codeNum);
@@ -86,16 +97,20 @@ class BorrowerRepository {
     }
     q.orderBy([OrderingTerm.asc(_db.borrowers.name)]);
     q.limit(limit);
-    return q.watch().map((rows) => [
-          for (final r in rows)
-            BorrowerRow(r.readTable(_db.borrowers),
-                r.readTableOrNull(_db.borrowerGroups)?.name),
-        ]);
+    return q.watch().map(
+      (rows) => [
+        for (final r in rows)
+          BorrowerRow(
+            r.readTable(_db.borrowers),
+            r.readTableOrNull(_db.borrowerGroups)?.name,
+          ),
+      ],
+    );
   }
 
-  Future<Borrower?> byId(int id) => (_db.select(_db.borrowers)
-        ..where((b) => b.id.equals(id)))
-      .getSingleOrNull();
+  Future<Borrower?> byId(int id) => (_db.select(
+    _db.borrowers,
+  )..where((b) => b.id.equals(id))).getSingleOrNull();
 
   Stream<int> watchCount({BorrowerStatus status = BorrowerStatus.active}) {
     final c = _db.borrowers.id.count();
@@ -105,10 +120,11 @@ class BorrowerRepository {
     return q.watchSingle().map((r) => r.read(c) ?? 0);
   }
 
-  Future<List<Borrower>> findByMobile(String mobile) => (_db.select(_db.borrowers)
-        ..where((b) =>
-            b.mobile.equals(mobile) | b.alternateMobile.equals(mobile)))
-      .get();
+  Future<List<Borrower>> findByMobile(String mobile) =>
+      (_db.select(_db.borrowers)..where(
+            (b) => b.mobile.equals(mobile) | b.alternateMobile.equals(mobile),
+          ))
+          .get();
 
   static String? _clean(String? s) {
     final t = s?.trim();
@@ -137,16 +153,20 @@ class BorrowerRepository {
     if (n.isEmpty) throw ValidationException('Name is required');
     final now = DateTime.now();
     return _db.transaction(() async {
-      final id = await _db.into(_db.borrowers).insert(BorrowersCompanion.insert(
-            name: n,
-            mobile: Value(_validMobile(mobile)),
-            alternateMobile: Value(_validMobile(alternateMobile)),
-            address: Value(_clean(address)),
-            notes: Value(_clean(notes)),
-            groupId: Value(groupId),
-            createdAt: now,
-            updatedAt: now,
-          ));
+      final id = await _db
+          .into(_db.borrowers)
+          .insert(
+            BorrowersCompanion.insert(
+              name: n,
+              mobile: Value(_validMobile(mobile)),
+              alternateMobile: Value(_validMobile(alternateMobile)),
+              address: Value(_clean(address)),
+              notes: Value(_clean(notes)),
+              groupId: Value(groupId),
+              createdAt: now,
+              updatedAt: now,
+            ),
+          );
       await _audit('create', id, {'name': n, 'groupId': groupId});
       return id;
     });
@@ -191,7 +211,9 @@ class BorrowerRepository {
       if (before == null) return;
       await (_db.update(_db.borrowers)..where((b) => b.id.equals(id))).write(
         BorrowersCompanion(
-            groupId: Value(groupId), updatedAt: Value(DateTime.now())),
+          groupId: Value(groupId),
+          updatedAt: Value(DateTime.now()),
+        ),
       );
       await _audit('move_group', id, {'from': before.groupId, 'to': groupId});
     });
@@ -201,10 +223,15 @@ class BorrowerRepository {
     await _db.transaction(() async {
       await (_db.update(_db.borrowers)..where((b) => b.id.equals(id))).write(
         BorrowersCompanion(
-            status: Value(status), updatedAt: Value(DateTime.now())),
+          status: Value(status),
+          updatedAt: Value(DateTime.now()),
+        ),
       );
-      await _audit(status == BorrowerStatus.archived ? 'archive' : 'restore',
-          id, {});
+      await _audit(
+        status == BorrowerStatus.archived ? 'archive' : 'restore',
+        id,
+        {},
+      );
     });
   }
 }
@@ -213,14 +240,17 @@ class GroupRepository {
   GroupRepository(this._db);
   final AppDatabase _db;
 
-  Future<void> _audit(String action, int id, Map<String, Object?> detail) =>
-      _db.into(_db.auditLogs).insert(AuditLogsCompanion.insert(
-            entity: 'group',
-            entityId: id,
-            action: action,
-            detail: Value(jsonEncode(detail)),
-            at: DateTime.now(),
-          ));
+  Future<void> _audit(String action, int id, Map<String, Object?> detail) => _db
+      .into(_db.auditLogs)
+      .insert(
+        AuditLogsCompanion.insert(
+          entity: 'group',
+          entityId: id,
+          action: action,
+          detail: Value(jsonEncode(detail)),
+          at: DateTime.now(),
+        ),
+      );
 
   Stream<List<GroupSummary>> watchSummaries({bool includeArchived = false}) {
     final count = _db.borrowers.id.count();
@@ -235,18 +265,22 @@ class GroupRepository {
     q.addColumns([count]);
     if (!includeArchived) q.where(_db.borrowerGroups.archived.equals(false));
     q.orderBy([OrderingTerm.asc(_db.borrowerGroups.name)]);
-    return q.watch().map((rows) => [
-          for (final r in rows)
-            GroupSummary(r.readTable(_db.borrowerGroups), r.read(count) ?? 0),
-        ]);
+    return q.watch().map(
+      (rows) => [
+        for (final r in rows)
+          GroupSummary(r.readTable(_db.borrowerGroups), r.read(count) ?? 0),
+      ],
+    );
   }
 
   Stream<int> watchUngroupedCount() {
     final c = _db.borrowers.id.count();
     final q = _db.selectOnly(_db.borrowers)
       ..addColumns([c])
-      ..where(_db.borrowers.groupId.isNull() &
-          _db.borrowers.status.equalsValue(BorrowerStatus.active));
+      ..where(
+        _db.borrowers.groupId.isNull() &
+            _db.borrowers.status.equalsValue(BorrowerStatus.active),
+      );
     return q.watchSingle().map((r) => r.read(c) ?? 0);
   }
 
@@ -257,9 +291,9 @@ class GroupRepository {
           .watch();
 
   Future<void> _ensureUniqueName(String name, {int? exceptId}) async {
-    final rows = await (_db.select(_db.borrowerGroups)
-          ..where((g) => g.name.lower().equals(name.toLowerCase())))
-        .get();
+    final rows = await (_db.select(
+      _db.borrowerGroups,
+    )..where((g) => g.name.lower().equals(name.toLowerCase()))).get();
     if (rows.any((g) => g.id != exceptId)) {
       throw ValidationException('A group named "$name" already exists');
     }
@@ -271,12 +305,16 @@ class GroupRepository {
     return _db.transaction(() async {
       await _ensureUniqueName(n);
       final now = DateTime.now();
-      final id = await _db.into(_db.borrowerGroups).insert(
+      final id = await _db
+          .into(_db.borrowerGroups)
+          .insert(
             BorrowerGroupsCompanion.insert(
               name: n,
-              description: Value(description?.trim().isEmpty ?? true
-                  ? null
-                  : description!.trim()),
+              description: Value(
+                description?.trim().isEmpty ?? true
+                    ? null
+                    : description!.trim(),
+              ),
               createdAt: now,
               updatedAt: now,
             ),
@@ -291,18 +329,28 @@ class GroupRepository {
     if (n.isEmpty) throw ValidationException('Group name is required');
     await _db.transaction(() async {
       await _ensureUniqueName(n, exceptId: id);
-      await (_db.update(_db.borrowerGroups)..where((g) => g.id.equals(id)))
-          .write(BorrowerGroupsCompanion(
-              name: Value(n), updatedAt: Value(DateTime.now())));
+      await (_db.update(
+        _db.borrowerGroups,
+      )..where((g) => g.id.equals(id))).write(
+        BorrowerGroupsCompanion(
+          name: Value(n),
+          updatedAt: Value(DateTime.now()),
+        ),
+      );
       await _audit('rename', id, {'name': n});
     });
   }
 
   Future<void> setArchived(int id, bool archived) async {
     await _db.transaction(() async {
-      await (_db.update(_db.borrowerGroups)..where((g) => g.id.equals(id)))
-          .write(BorrowerGroupsCompanion(
-              archived: Value(archived), updatedAt: Value(DateTime.now())));
+      await (_db.update(
+        _db.borrowerGroups,
+      )..where((g) => g.id.equals(id))).write(
+        BorrowerGroupsCompanion(
+          archived: Value(archived),
+          updatedAt: Value(DateTime.now()),
+        ),
+      );
       await _audit(archived ? 'archive' : 'restore', id, {});
     });
   }

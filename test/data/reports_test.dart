@@ -10,6 +10,7 @@ import 'package:lms_app/data/repositories.dart';
 import 'package:lms_app/data/tables.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
   late AppDatabase db;
   setUp(() => db = AppDatabase(NativeDatabase.memory()));
@@ -49,5 +50,32 @@ void main() {
     expect(ReportExport.xlsx(st), isNotEmpty);
     expect((await ReportExport.receipt(collectionId: cid, borrower: 'Ravi', day: 1, mode: 'Cash',
         interestPaise: 1, principalPaise: 2, balanceAfter: 3)).length, greaterThan(500));
+  });
+
+  test('PDF embeds fonts for Hindi, Tamil and the rupee sign', () async {
+    final t = ReportTable('रवि कुमार / ரவி', ['Borrower', 'Total'], [['रवि कुमार', inr(12345)], ['முருகன்', inr(500)]]);
+    final bytes = await ReportExport.pdf(t);
+    final raw = String.fromCharCodes(bytes);
+    expect(raw, contains('NotoSansDevanagari'));
+    expect(raw, contains('NotoSansTamil'));
+    expect(String.fromCharCodes(bytes.take(5)), '%PDF-');
+  });
+
+  test('monthly profit separates interest due from interest received and nets reversals', () async {
+    final b = await BorrowerRepository(db).create(name: 'Ravi');
+    final svc = LendingService(db);
+    final loan = await svc.createLoan(borrowerId: b, startDate: DateTime.now().subtract(const Duration(days: 100)),
+        dueDay: 5, rateBp: 200, method: InterestMethod.fullCycle, repaymentMode: RepaymentMode.flexible, principalPaise: 5000000);
+    await svc.accrueAll();
+    final c1 = await svc.collect(loanId: loan, date: DateTime.now(), interestPaise: 100000, principalPaise: 0);
+    final c2 = await svc.collect(loanId: loan, date: DateTime.now(), interestPaise: 50000, principalPaise: 0);
+    await svc.reverseCollection(c2, reason: 'x');
+    expect(c1, isNot(c2));
+    final t = await ReportService(db).monthlyProfit();
+    expect(t.rows.length, 12);
+    expect(t.totals![2], inr(100000)); // reversed 50,000 netted out
+    // interest due in the report equals everything accrued in the ledger
+    final accrued = (await svc.entriesOf(loan)).where((e) => e.type == 2).fold<int>(0, (s, e) => s + e.amountPaise);
+    expect(t.totals![1], inr(accrued));
   });
 }

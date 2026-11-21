@@ -9,7 +9,12 @@ import 'tables.dart';
 
 /// How many loans fall due on each of the next [days] days (starting today).
 /// Loans with nothing outstanding are not counted.
-List<int> dueCounts(List<Loan> loans, Map<int, LoanBalance> bal, DateTime today, {int days = 7}) {
+List<int> dueCounts(
+  List<Loan> loans,
+  Map<int, LoanBalance> bal,
+  DateTime today, {
+  int days = 7,
+}) {
   final out = List.filled(days, 0);
   for (var i = 0; i < days; i++) {
     final d = DateTime(today.year, today.month, today.day + i);
@@ -31,13 +36,22 @@ class Reminders {
   static Future<void> reschedule(AppDatabase db) async {
     try {
       tzdata.initializeTimeZones();
-      await _plugin.initialize(settings: const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher')));
-      final android = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+      await _plugin.initialize(
+        settings: const InitializationSettings(
+          android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+        ),
+      );
+      final android = _plugin
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >();
       if (await android?.areNotificationsEnabled() == false) {
         await android?.requestNotificationsPermission();
       }
       await _plugin.cancelAll();
-      final loans = await (db.select(db.loans)..where((l) => l.status.equals(LoanStatus.active.index))).get();
+      final loans = await (db.select(
+        db.loans,
+      )..where((l) => l.status.equals(LoanStatus.active.index))).get();
       final bal = await LendingService(db).allBalances();
       final now = DateTime.now();
       final counts = dueCounts(loans, bal, now);
@@ -48,11 +62,20 @@ class Reminders {
         await _plugin.zonedSchedule(
           id: i,
           title: 'Dues today',
-          body: '${counts[i]} loan${counts[i] == 1 ? '' : 's'} due. Open the Due sheet.',
-          scheduledDate: tz.TZDateTime.from(at, tz.UTC), // absolute instant, so no timezone lookup needed
+          body:
+              '${counts[i]} loan${counts[i] == 1 ? '' : 's'} due. Open the Due sheet.',
+          scheduledDate: tz.TZDateTime.from(
+            at,
+            tz.UTC,
+          ), // absolute instant, so no timezone lookup needed
           notificationDetails: const NotificationDetails(
-              android: AndroidNotificationDetails('dues', 'Due reminders',
-                  channelDescription: 'Daily reminder of loans falling due', importance: Importance.high)),
+            android: AndroidNotificationDetails(
+              'dues',
+              'Due reminders',
+              channelDescription: 'Daily reminder of loans falling due',
+              importance: Importance.high,
+            ),
+          ),
           androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
         );
       }

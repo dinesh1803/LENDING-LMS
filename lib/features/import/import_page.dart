@@ -27,19 +27,31 @@ class _ImportPageState extends ConsumerState<ImportPage> {
 
   Future<void> _template() async {
     final dir = await getTemporaryDirectory();
-    final f = await ImportService.writeTemplate('${dir.path}/lending_import_template.xlsx');
-    await SharePlus.instance.share(ShareParams(files: [XFile(f.path)], text: 'Import template'));
+    final f = await ImportService.writeTemplate(
+      '${dir.path}/lending_import_template.xlsx',
+    );
+    await SharePlus.instance.share(
+      ShareParams(files: [XFile(f.path)], text: 'Import template'),
+    );
   }
 
   Future<void> _pick() async {
     setState(() => _busy = true);
     try {
-      final picked = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['xlsx']);
+      final picked = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['xlsx'],
+      );
       final path = picked.isEmpty ? null : picked.first.path;
       if (path == null) return;
       final table = ImportService.readXlsx(await File(path).readAsBytes());
       final p = await _svc.preview(table);
-      if (mounted) setState(() { _preview = p; _result = null; _rolledBack = false; });
+      if (mounted)
+        setState(() {
+          _preview = p;
+          _result = null;
+          _rolledBack = false;
+        });
     } catch (e) {
       if (mounted) showError(context, 'Could not read that file: $e');
     } finally {
@@ -53,11 +65,19 @@ class _ImportPageState extends ConsumerState<ImportPage> {
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('Import now?'),
-        content: Text('${p.good.length} borrowers with ${inr(p.totalPrincipal)} principal and '
-            '${inr(p.totalInterest)} pending interest will be added. You can undo this import afterwards.'),
+        content: Text(
+          '${p.good.length} borrowers with ${inr(p.totalPrincipal)} principal and '
+          '${inr(p.totalInterest)} pending interest will be added. You can undo this import afterwards.',
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Import')),
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Import'),
+          ),
         ],
       ),
     );
@@ -65,7 +85,11 @@ class _ImportPageState extends ConsumerState<ImportPage> {
     setState(() => _busy = true);
     try {
       final r = await _svc.commit(p);
-      if (mounted) setState(() { _result = r; _preview = null; });
+      if (mounted)
+        setState(() {
+          _result = r;
+          _preview = null;
+        });
     } catch (e) {
       if (mounted) showError(context, e);
     } finally {
@@ -78,10 +102,18 @@ class _ImportPageState extends ConsumerState<ImportPage> {
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('Undo this import?'),
-        content: const Text('Imported balances are reversed, their loans closed and the borrowers archived. Records stay in the ledger for audit.'),
+        content: const Text(
+          'Imported balances are reversed, their loans closed and the borrowers archived. Records stay in the ledger for audit.',
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Keep')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Undo import')),
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Keep'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Undo import'),
+          ),
         ],
       ),
     );
@@ -100,65 +132,112 @@ class _ImportPageState extends ConsumerState<ImportPage> {
     final r = _result;
     return Scaffold(
       appBar: AppBar(title: const Text('Import from Excel')),
-      body: ListView(padding: kPagePadding, children: [
-        if (_busy) const LinearProgressIndicator(),
-        const SizedBox(height: 8),
-        const ListTile(
-          leading: Icon(Icons.info_outline),
-          title: Text('One row per borrower loan'),
-          subtitle: Text('Columns: ${'Name, Mobile, Group, Principal, Pending Interest, Rate %, Due Day, Balance Date'}. '
-              'Principal and pending interest are opening balances as of Balance Date.'),
-        ),
-        Wrap(spacing: 8, children: [
-          OutlinedButton.icon(onPressed: _busy ? null : _template, icon: const Icon(Icons.download), label: const Text('Template')),
-          FilledButton.icon(onPressed: _busy ? null : _pick, icon: const Icon(Icons.upload_file), label: const Text('Choose .xlsx')),
-        ]),
-        const SizedBox(height: 16),
-        if (r != null) _resultCard(r),
-        if (p != null) ..._previewWidgets(p),
-      ]),
+      body: ListView(
+        padding: kPagePadding,
+        children: [
+          if (_busy) const LinearProgressIndicator(),
+          const SizedBox(height: 8),
+          const ListTile(
+            leading: Icon(Icons.info_outline),
+            title: Text('One row per borrower loan'),
+            subtitle: Text(
+              'Columns: ${'Name, Mobile, Group, Principal, Pending Interest, Rate %, Due Day, Balance Date'}. '
+              'Principal and pending interest are opening balances as of Balance Date.',
+            ),
+          ),
+          Wrap(
+            spacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: _busy ? null : _template,
+                icon: const Icon(Icons.download),
+                label: const Text('Template'),
+              ),
+              FilledButton.icon(
+                onPressed: _busy ? null : _pick,
+                icon: const Icon(Icons.upload_file),
+                label: const Text('Choose .xlsx'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          if (r != null) _resultCard(r),
+          if (p != null) ..._previewWidgets(p),
+        ],
+      ),
     );
   }
 
   Widget _resultCard(ImportResult r) => Card(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(_rolledBack ? 'Import undone' : 'Import complete', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 8),
-            Text('Borrowers: ${r.borrowers}\nPrincipal: ${inr(r.principal)}\nPending interest: ${inr(r.interest)}\n'
-                'Batch: ${r.batchId}'),
-            const SizedBox(height: 4),
-            const Text('Check these totals against your notebook.'),
-            if (!_rolledBack) TextButton(onPressed: _rollback, child: const Text('Undo this import')),
-          ]),
-        ),
-      );
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            _rolledBack ? 'Import undone' : 'Import complete',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Borrowers: ${r.borrowers}\nPrincipal: ${inr(r.principal)}\nPending interest: ${inr(r.interest)}\n'
+            'Batch: ${r.batchId}',
+          ),
+          const SizedBox(height: 4),
+          const Text('Check these totals against your notebook.'),
+          if (!_rolledBack)
+            TextButton(
+              onPressed: _rollback,
+              child: const Text('Undo this import'),
+            ),
+        ],
+      ),
+    ),
+  );
 
   List<Widget> _previewWidgets(ImportPreview p) => [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${p.good.length} ready · ${p.duplicates} already exist · ${p.errors} with errors',
-                  style: Theme.of(context).textTheme.titleMedium),
-              const SizedBox(height: 6),
-              Text('Principal ${inr(p.totalPrincipal)} · Pending interest ${inr(p.totalInterest)}'),
-            ]),
-          ),
-        ),
-        const SizedBox(height: 8),
-        FilledButton(onPressed: _busy || p.good.isEmpty ? null : _commit, child: Text('Import ${p.good.length} rows')),
-        const SizedBox(height: 8),
-        for (final row in p.rows)
-          ListTile(
-            dense: true,
-            leading: Icon(
-              row.error != null ? Icons.error_outline : row.duplicate ? Icons.content_copy : Icons.check_circle_outline,
-              color: row.error != null ? Theme.of(context).colorScheme.error : null,
+    Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '${p.good.length} ready · ${p.duplicates} already exist · ${p.errors} with errors',
+              style: Theme.of(context).textTheme.titleMedium,
             ),
-            title: Text('Row ${row.line}: ${row.name}'),
-            subtitle: Text(row.error ?? (row.duplicate ? 'Already exists, will be skipped' : '${inr(row.principal)} + ${inr(row.pendingInterest)} interest')),
-          ),
-      ];
+            const SizedBox(height: 6),
+            Text(
+              'Principal ${inr(p.totalPrincipal)} · Pending interest ${inr(p.totalInterest)}',
+            ),
+          ],
+        ),
+      ),
+    ),
+    const SizedBox(height: 8),
+    FilledButton(
+      onPressed: _busy || p.good.isEmpty ? null : _commit,
+      child: Text('Import ${p.good.length} rows'),
+    ),
+    const SizedBox(height: 8),
+    for (final row in p.rows)
+      ListTile(
+        dense: true,
+        leading: Icon(
+          row.error != null
+              ? Icons.error_outline
+              : row.duplicate
+              ? Icons.content_copy
+              : Icons.check_circle_outline,
+          color: row.error != null ? Theme.of(context).colorScheme.error : null,
+        ),
+        title: Text('Row ${row.line}: ${row.name}'),
+        subtitle: Text(
+          row.error ??
+              (row.duplicate
+                  ? 'Already exists, will be skipped'
+                  : '${inr(row.principal)} + ${inr(row.pendingInterest)} interest'),
+        ),
+      ),
+  ];
 }

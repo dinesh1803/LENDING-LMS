@@ -20,84 +20,118 @@ class DashboardPage extends ConsumerWidget {
     final principal = bals.fold<int>(0, (s, b) => s + b.principal);
     final interest = bals.fold<int>(0, (s, b) => s + b.interest);
     return Scaffold(
-      body: CustomScrollView(slivers: [
-        SliverAppBar.large(title: const Text('Lending'), actions: [
-          IconButton(tooltip: 'Reports', icon: const Icon(Icons.bar_chart_rounded), onPressed: () => context.push('/reports')),
-          IconButton(tooltip: 'Settings and backup', icon: const Icon(Icons.settings_outlined), onPressed: () => context.push('/settings')),
-        ]),
-        SliverPadding(
-          padding: kPagePadding,
-          sliver: SliverList.list(children: [
-            const _BackupBanner(),
-            FadeSlideIn(
-              child: Container(
-                padding: const EdgeInsets.all(22),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(Tokens.radius + 4),
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [t.colorScheme.primary, t.colorScheme.tertiary],
-                  ),
-                ),
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Active borrowers',
-                          style: t.textTheme.labelLarge
-                              ?.copyWith(color: t.colorScheme.onPrimary)),
-                      const SizedBox(height: 6),
-                      CountUpText(borrowers,
+      body: CustomScrollView(
+        slivers: [
+          SliverAppBar.large(
+            title: const Text('Lending'),
+            actions: [
+              IconButton(
+                tooltip: 'Reports',
+                icon: const Icon(Icons.bar_chart_rounded),
+                onPressed: () => context.push('/reports'),
+              ),
+              IconButton(
+                tooltip: 'Settings and backup',
+                icon: const Icon(Icons.settings_outlined),
+                onPressed: () => context.push('/settings'),
+              ),
+            ],
+          ),
+          SliverPadding(
+            padding: kPagePadding,
+            sliver: SliverList.list(
+              children: [
+                const _BackupBanner(),
+                FadeSlideIn(
+                  child: Container(
+                    padding: const EdgeInsets.all(22),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(Tokens.radius + 4),
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [t.colorScheme.primary, t.colorScheme.tertiary],
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Active borrowers',
+                          style: t.textTheme.labelLarge?.copyWith(
+                            color: t.colorScheme.onPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        CountUpText(
+                          borrowers,
                           style: t.textTheme.displayMedium?.copyWith(
-                              color: t.colorScheme.onPrimary,
-                              fontWeight: FontWeight.w800)),
-                      const SizedBox(height: 4),
-                      Text(
+                            color: t.colorScheme.onPrimary,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
                           'Outstanding principal ${inr(principal, compact: true)}\nPending interest ${inr(interest, compact: true)}',
                           style: t.textTheme.bodySmall?.copyWith(
-                              color: t.colorScheme.onPrimary
-                                  .withValues(alpha: .85))),
-                    ]),
-              ),
+                            color: t.colorScheme.onPrimary.withValues(
+                              alpha: .85,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _StatCard(
+                        index: 1,
+                        icon: Icons.folder_copy_outlined,
+                        label: 'Groups',
+                        value: groups,
+                        onTap: () => context.go('/groups'),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _StatCard(
+                        index: 3,
+                        icon: Icons.event_note_outlined,
+                        label: 'Due sheet',
+                        onTap: () => context.go('/due'),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _StatCard(
+                        index: 2,
+                        icon: Icons.person_add_alt_1_outlined,
+                        label: 'Add borrower',
+                        onTap: () => context.push('/borrowers/new'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
-            const SizedBox(height: 14),
-            Row(children: [
-              Expanded(
-                  child: _StatCard(
-                      index: 1,
-                      icon: Icons.folder_copy_outlined,
-                      label: 'Groups',
-                      value: groups,
-                      onTap: () => context.go('/groups'))),
-              const SizedBox(width: 12),
-              Expanded(
-                  child: _StatCard(
-                      index: 3,
-                      icon: Icons.event_note_outlined,
-                      label: 'Due sheet',
-                      onTap: () => context.go('/due'))),
-              const SizedBox(width: 12),
-              Expanded(
-                  child: _StatCard(
-                      index: 2,
-                      icon: Icons.person_add_alt_1_outlined,
-                      label: 'Add borrower',
-                      onTap: () => context.push('/borrowers/new'))),
-            ]),
-          ]),
-        ),
-      ]),
+          ),
+        ],
+      ),
     );
   }
 }
 
 class _StatCard extends StatelessWidget {
-  const _StatCard(
-      {required this.index,
-      required this.icon,
-      required this.label,
-      this.value,
-      this.onTap});
+  const _StatCard({
+    required this.index,
+    required this.icon,
+    required this.label,
+    this.value,
+    this.onTap,
+  });
   final int index;
   final IconData icon;
   final String label;
@@ -115,13 +149,16 @@ class _StatCard extends StatelessWidget {
           onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.all(16),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Icon(icon, color: t.colorScheme.primary),
-              const SizedBox(height: 10),
-              if (value != null)
-                CountUpText(value!, style: t.textTheme.headlineSmall),
-              Text(label, style: t.textTheme.bodyMedium),
-            ]),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(icon, color: t.colorScheme.primary),
+                const SizedBox(height: 10),
+                if (value != null)
+                  CountUpText(value!, style: t.textTheme.headlineSmall),
+                Text(label, style: t.textTheme.bodyMedium),
+              ],
+            ),
           ),
         ),
       ),
@@ -152,11 +189,19 @@ class _BackupBannerState extends ConsumerState<_BackupBanner> {
           builder: (c) => AlertDialog(
             icon: const Icon(Icons.cloud_off_outlined),
             title: const Text('Turn on backup now'),
-            content: const Text('Your records live only on this phone. If it is lost, reset or the app is uninstalled, everything is gone. '
-                'Pick a Google Drive folder and the app will back up there by itself.'),
+            content: const Text(
+              'Your records live only on this phone. If it is lost, reset or the app is uninstalled, everything is gone. '
+              'Pick a Google Drive folder and the app will back up there by itself.',
+            ),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Later')),
-              FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Set up')),
+              TextButton(
+                onPressed: () => Navigator.pop(c, false),
+                child: const Text('Later'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(c, true),
+                child: const Text('Set up'),
+              ),
             ],
           ),
         );
@@ -172,19 +217,27 @@ class _BackupBannerState extends ConsumerState<_BackupBanner> {
       BackupHealth.failing => 'Last backup failed. Tap to fix.',
       _ => 'No backup for over 3 days. Open the app on Wi-Fi or tap to check.',
     };
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Material(
-        color: t.colorScheme.errorContainer,
-        borderRadius: BorderRadius.circular(Tokens.radius),
-        child: ListTile(
-          leading: Icon(Icons.warning_amber_rounded, color: t.colorScheme.onErrorContainer),
-          title: Text(msg, style: TextStyle(color: t.colorScheme.onErrorContainer)),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () async {
-            await context.push('/settings');
-            ref.invalidate(backupHealthProvider);
-          },
+    return FadeSlideIn(
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Material(
+          color: t.colorScheme.errorContainer,
+          borderRadius: BorderRadius.circular(Tokens.radius),
+          child: ListTile(
+            leading: Icon(
+              Icons.warning_amber_rounded,
+              color: t.colorScheme.onErrorContainer,
+            ),
+            title: Text(
+              msg,
+              style: TextStyle(color: t.colorScheme.onErrorContainer),
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () async {
+              await context.push('/settings');
+              ref.invalidate(backupHealthProvider);
+            },
+          ),
         ),
       ),
     );

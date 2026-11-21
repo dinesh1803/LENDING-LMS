@@ -47,56 +47,79 @@ class LendingService {
 
   // ---- helpers ------------------------------------------------------------
 
-  Future<void> _audit(String entity, int id, String action, Map<String, Object?> d) =>
-      _db.into(_db.auditLogs).insert(AuditLogsCompanion.insert(
-            entity: entity,
-            entityId: id,
-            action: action,
-            detail: Value(jsonEncode(d)),
-            at: DateTime.now(),
-          ));
-
-  dl.LedgerEntry _toDomain(LedgerEntry r) => dl.LedgerEntry(
-        id: '${r.id}',
-        loanId: '${r.loanId}',
-        type: TxType.values[r.type],
-        amountPaise: r.amountPaise,
-        effectiveDate: dayToDate(r.effectiveDay),
-        reversesId: r.reversesId?.toString(),
+  Future<void> _audit(
+    String entity,
+    int id,
+    String action,
+    Map<String, Object?> d,
+  ) => _db
+      .into(_db.auditLogs)
+      .insert(
+        AuditLogsCompanion.insert(
+          entity: entity,
+          entityId: id,
+          action: action,
+          detail: Value(jsonEncode(d)),
+          at: DateTime.now(),
+        ),
       );
 
-  Future<List<LedgerEntry>> entriesOf(int loanId) => (_db.select(_db.ledgerEntries)
-        ..where((e) => e.loanId.equals(loanId))
-        ..orderBy([(e) => OrderingTerm.asc(e.effectiveDay), (e) => OrderingTerm.asc(e.id)]))
-      .get();
+  dl.LedgerEntry _toDomain(LedgerEntry r) => dl.LedgerEntry(
+    id: '${r.id}',
+    loanId: '${r.loanId}',
+    type: TxType.values[r.type],
+    amountPaise: r.amountPaise,
+    effectiveDate: dayToDate(r.effectiveDay),
+    reversesId: r.reversesId?.toString(),
+  );
 
-  Stream<List<LedgerEntry>> watchEntries(int loanId) => (_db.select(_db.ledgerEntries)
-        ..where((e) => e.loanId.equals(loanId))
-        ..orderBy([(e) => OrderingTerm.desc(e.effectiveDay), (e) => OrderingTerm.desc(e.id)]))
-      .watch();
+  Future<List<LedgerEntry>> entriesOf(int loanId) =>
+      (_db.select(_db.ledgerEntries)
+            ..where((e) => e.loanId.equals(loanId))
+            ..orderBy([
+              (e) => OrderingTerm.asc(e.effectiveDay),
+              (e) => OrderingTerm.asc(e.id),
+            ]))
+          .get();
+
+  Stream<List<LedgerEntry>> watchEntries(int loanId) =>
+      (_db.select(_db.ledgerEntries)
+            ..where((e) => e.loanId.equals(loanId))
+            ..orderBy([
+              (e) => OrderingTerm.desc(e.effectiveDay),
+              (e) => OrderingTerm.desc(e.id),
+            ]))
+          .watch();
 
   Future<Loan> _loan(int id) async {
-    final l = await (_db.select(_db.loans)..where((t) => t.id.equals(id))).getSingleOrNull();
+    final l = await (_db.select(
+      _db.loans,
+    )..where((t) => t.id.equals(id))).getSingleOrNull();
     if (l == null) throw ValidationException('Loan not found');
     return l;
   }
 
-  Future<List<RateTerm>> _rates(int loanId) async => (await (_db.select(_db.loanRates)
-            ..where((r) => r.loanId.equals(loanId))
-            ..orderBy([(r) => OrderingTerm.asc(r.effectiveFromDay)]))
-          .get())
-      .map((r) => RateTerm(dayToDate(r.effectiveFromDay), r.rateBp))
-      .toList();
+  Future<List<RateTerm>> _rates(int loanId) async =>
+      (await (_db.select(_db.loanRates)
+                ..where((r) => r.loanId.equals(loanId))
+                ..orderBy([(r) => OrderingTerm.asc(r.effectiveFromDay)]))
+              .get())
+          .map((r) => RateTerm(dayToDate(r.effectiveFromDay), r.rateBp))
+          .toList();
 
   Future<LoanBalance> balanceOf(int loanId, {int? asOfDay}) async {
-    final b = balanceFromLedger((await entriesOf(loanId)).map(_toDomain),
-        asOf: asOfDay == null ? null : dayToDate(asOfDay));
+    final b = balanceFromLedger(
+      (await entriesOf(loanId)).map(_toDomain),
+      asOf: asOfDay == null ? null : dayToDate(asOfDay),
+    );
     return LoanBalance(b.principal, b.interest);
   }
 
   /// Balances for every loan in one grouped query (reversed rows excluded).
   Future<Map<int, LoanBalance>> allBalances() async {
-    final rows = await _db.customSelect('''
+    final rows = await _db
+        .customSelect(
+          '''
       SELECT e.loan_id AS loan_id,
         SUM(CASE e.type WHEN 0 THEN e.amount_paise WHEN 4 THEN -e.amount_paise
                         WHEN 6 THEN e.amount_paise ELSE 0 END) AS principal,
@@ -105,16 +128,24 @@ class LendingService {
       FROM ledger_entries e
       WHERE e.type != 7
         AND NOT EXISTS (SELECT 1 FROM ledger_entries r WHERE r.reverses_id = e.id)
-      GROUP BY e.loan_id''', readsFrom: {_db.ledgerEntries}).get();
+      GROUP BY e.loan_id''',
+          readsFrom: {_db.ledgerEntries},
+        )
+        .get();
     return {
       for (final r in rows)
-        r.read<int>('loan_id'): LoanBalance(r.read<int>('principal'), r.read<int>('interest'))
+        r.read<int>('loan_id'): LoanBalance(
+          r.read<int>('principal'),
+          r.read<int>('interest'),
+        ),
     };
   }
 
   Stream<Map<int, LoanBalance>> watchBalances() async* {
     yield await allBalances();
-    await for (final _ in _db.tableUpdates(TableUpdateQuery.onTable(_db.ledgerEntries))) {
+    await for (final _ in _db.tableUpdates(
+      TableUpdateQuery.onTable(_db.ledgerEntries),
+    )) {
       yield await allBalances();
     }
   }
@@ -135,63 +166,111 @@ class LendingService {
     String? notes,
     int? batchId,
   }) async {
-    if (dueDay < 1 || dueDay > 31) throw ValidationException('Due day must be 1 to 31');
+    if (dueDay < 1 || dueDay > 31)
+      throw ValidationException('Due day must be 1 to 31');
     if (rateBp <= 0) throw ValidationException('Interest rate must be above 0');
-    if (principalPaise <= 0 && !(isOpeningBalance && openingInterestPaise > 0)) {
+    if (principalPaise <= 0 &&
+        !(isOpeningBalance && openingInterestPaise > 0)) {
       throw ValidationException('Principal must be above 0');
     }
-    if (openingInterestPaise < 0) throw ValidationException('Pending interest cannot be negative');
+    if (openingInterestPaise < 0)
+      throw ValidationException('Pending interest cannot be negative');
     if (repaymentMode != RepaymentMode.flexible &&
         (monthlyPrincipalPaise == null || monthlyPrincipalPaise <= 0)) {
       throw ValidationException('Enter the fixed monthly principal');
     }
     final start = dayNum(startDate);
     return _db.transaction(() async {
-      final loanId = await _db.into(_db.loans).insert(LoansCompanion.insert(
-            borrowerId: borrowerId,
-            startDay: start,
-            dueDay: dueDay,
-            method: method.index,
-            repaymentMode: repaymentMode.index,
-            monthlyPrincipalPaise: Value(repaymentMode == RepaymentMode.flexible ? null : monthlyPrincipalPaise),
-            accruedThroughDay: start,
-            isOpeningBalance: Value(isOpeningBalance),
-            notes: Value(notes),
-            createdAt: DateTime.now(),
-          ));
-      await _db.into(_db.loanRates).insert(LoanRatesCompanion.insert(
-          loanId: loanId, effectiveFromDay: start, rateBp: rateBp, createdAt: DateTime.now()));
+      final loanId = await _db
+          .into(_db.loans)
+          .insert(
+            LoansCompanion.insert(
+              borrowerId: borrowerId,
+              startDay: start,
+              dueDay: dueDay,
+              method: method.index,
+              repaymentMode: repaymentMode.index,
+              monthlyPrincipalPaise: Value(
+                repaymentMode == RepaymentMode.flexible
+                    ? null
+                    : monthlyPrincipalPaise,
+              ),
+              accruedThroughDay: start,
+              isOpeningBalance: Value(isOpeningBalance),
+              notes: Value(notes),
+              createdAt: DateTime.now(),
+            ),
+          );
+      await _db
+          .into(_db.loanRates)
+          .insert(
+            LoanRatesCompanion.insert(
+              loanId: loanId,
+              effectiveFromDay: start,
+              rateBp: rateBp,
+              createdAt: DateTime.now(),
+            ),
+          );
       if (principalPaise > 0) {
-        await _post(loanId, TxType.openingPrincipal, principalPaise, start,
-            note: isOpeningBalance ? 'Opening principal' : 'Loan disbursed', batchId: batchId);
+        await _post(
+          loanId,
+          TxType.openingPrincipal,
+          principalPaise,
+          start,
+          note: isOpeningBalance ? 'Opening principal' : 'Loan disbursed',
+          batchId: batchId,
+        );
       }
       if (openingInterestPaise > 0) {
-        await _post(loanId, TxType.openingInterest, openingInterestPaise, start,
-            note: 'Opening pending interest', batchId: batchId);
+        await _post(
+          loanId,
+          TxType.openingInterest,
+          openingInterestPaise,
+          start,
+          note: 'Opening pending interest',
+          batchId: batchId,
+        );
       }
       await _audit('loan', loanId, 'create', {
-        'borrowerId': borrowerId, 'principal': principalPaise, 'openingInterest': openingInterestPaise,
-        'rateBp': rateBp, 'dueDay': dueDay, 'method': method.name, 'mode': repaymentMode.name,
+        'borrowerId': borrowerId,
+        'principal': principalPaise,
+        'openingInterest': openingInterestPaise,
+        'rateBp': rateBp,
+        'dueDay': dueDay,
+        'method': method.name,
+        'mode': repaymentMode.name,
         'opening': isOpeningBalance,
       });
       return loanId;
     });
   }
 
-  Future<int> _post(int loanId, TxType type, Paise amount, int day,
-      {int? reverses, int? periodEnd, int? collectionId, int? batchId, String? note}) =>
-      _db.into(_db.ledgerEntries).insert(LedgerEntriesCompanion.insert(
-            loanId: loanId,
-            type: type.index,
-            amountPaise: amount,
-            effectiveDay: day,
-            reversesId: Value(reverses),
-            periodEndDay: Value(periodEnd),
-            collectionId: Value(collectionId),
-            batchId: Value(batchId),
-            note: Value(note),
-            createdAt: DateTime.now(),
-          ));
+  Future<int> _post(
+    int loanId,
+    TxType type,
+    Paise amount,
+    int day, {
+    int? reverses,
+    int? periodEnd,
+    int? collectionId,
+    int? batchId,
+    String? note,
+  }) => _db
+      .into(_db.ledgerEntries)
+      .insert(
+        LedgerEntriesCompanion.insert(
+          loanId: loanId,
+          type: type.index,
+          amountPaise: amount,
+          effectiveDay: day,
+          reversesId: Value(reverses),
+          periodEndDay: Value(periodEnd),
+          collectionId: Value(collectionId),
+          batchId: Value(batchId),
+          note: Value(note),
+          createdAt: DateTime.now(),
+        ),
+      );
 
   /// Adds a new rate from [effective]. Past, already-accrued cycles are never
   /// rewritten, so the date must be on or after the accrued-through day.
@@ -202,15 +281,30 @@ class LendingService {
       final day = dayNum(effective);
       if (day < loan.accruedThroughDay) {
         throw ValidationException(
-            'Interest is already posted up to ${_fmt(loan.accruedThroughDay)}; choose a later date');
+          'Interest is already posted up to ${_fmt(loan.accruedThroughDay)}; choose a later date',
+        );
       }
-      final same = await (_db.select(_db.loanRates)
-            ..where((r) => r.loanId.equals(loanId) & r.effectiveFromDay.equals(day)))
-          .get();
-      if (same.isNotEmpty) throw ValidationException('A rate already starts on that date');
-      await _db.into(_db.loanRates).insert(LoanRatesCompanion.insert(
-          loanId: loanId, effectiveFromDay: day, rateBp: rateBp, createdAt: DateTime.now()));
-      await _audit('loan', loanId, 'rate_change', {'from': _fmt(day), 'rateBp': rateBp});
+      final same =
+          await (_db.select(_db.loanRates)..where(
+                (r) => r.loanId.equals(loanId) & r.effectiveFromDay.equals(day),
+              ))
+              .get();
+      if (same.isNotEmpty)
+        throw ValidationException('A rate already starts on that date');
+      await _db
+          .into(_db.loanRates)
+          .insert(
+            LoanRatesCompanion.insert(
+              loanId: loanId,
+              effectiveFromDay: day,
+              rateBp: rateBp,
+              createdAt: DateTime.now(),
+            ),
+          );
+      await _audit('loan', loanId, 'rate_change', {
+        'from': _fmt(day),
+        'rateBp': rateBp,
+      });
     });
   }
 
@@ -220,10 +314,16 @@ class LendingService {
       await _accrueLoan(loan, todayNum());
       final b = await balanceOf(loanId);
       if (!canClose(Balance(principal: b.principal, interest: b.interest))) {
-        throw ValidationException('Cannot close: principal and interest must both be zero');
+        throw ValidationException(
+          'Cannot close: principal and interest must both be zero',
+        );
       }
       await (_db.update(_db.loans)..where((l) => l.id.equals(loanId))).write(
-          LoansCompanion(status: Value(LoanStatus.closed.index), closedDay: Value(todayNum())));
+        LoansCompanion(
+          status: Value(LoanStatus.closed.index),
+          closedDay: Value(todayNum()),
+        ),
+      );
       await _audit('loan', loanId, 'close', {});
     });
   }
@@ -231,8 +331,12 @@ class LendingService {
   // ---- interest accrual ---------------------------------------------------
 
   List<({Cycle cycle, Paise interest})> _plan(
-      Loan loan, List<LedgerEntry> entries, List<RateTerm> rates, int asOfDay,
-      {Set<DateTime> posted = const {}}) {
+    Loan loan,
+    List<LedgerEntry> entries,
+    List<RateTerm> rates,
+    int asOfDay, {
+    Set<DateTime> posted = const {},
+  }) {
     final cycles = dueCycles(
       dueDay: loan.dueDay,
       accruedThrough: dayToDate(loan.accruedThroughDay),
@@ -255,18 +359,26 @@ class LendingService {
         (
           cycle: c,
           interest: cycleInterest(
-              method: InterestMethod.values[loan.method],
-              cycle: c,
-              openingPrincipal: 0,
-              changes: changes,
-              rates: rates)
-        )
+            method: InterestMethod.values[loan.method],
+            cycle: c,
+            openingPrincipal: 0,
+            changes: changes,
+            rates: rates,
+          ),
+        ),
     ];
   }
 
   List<LedgerEntry> _liveEntries(List<LedgerEntry> all) {
-    final reversed = {for (final e in all) if (e.reversesId != null) e.reversesId!};
-    return all.where((e) => e.type != TxType.reversal.index && !reversed.contains(e.id)).toList();
+    final reversed = {
+      for (final e in all)
+        if (e.reversesId != null) e.reversesId!,
+    };
+    return all
+        .where(
+          (e) => e.type != TxType.reversal.index && !reversed.contains(e.id),
+        )
+        .toList();
   }
 
   Future<int> _accrueLoan(Loan loan, int asOfDay) async {
@@ -275,20 +387,33 @@ class LendingService {
     final posted = {
       for (final e in entries)
         if (e.type == TxType.interestAccrual.index && e.periodEndDay != null)
-          dayToDate(e.periodEndDay!)
+          dayToDate(e.periodEndDay!),
     };
-    final plan = _plan(loan, entries, await _rates(loan.id), asOfDay, posted: posted);
+    final plan = _plan(
+      loan,
+      entries,
+      await _rates(loan.id),
+      asOfDay,
+      posted: posted,
+    );
     if (plan.isEmpty) return 0;
     var n = 0;
     for (final p in plan) {
       if (p.interest > 0) {
-        await _post(loan.id, TxType.interestAccrual, p.interest, dayNum(p.cycle.end),
-            periodEnd: dayNum(p.cycle.end), note: 'Interest for cycle ending ${_fmt(dayNum(p.cycle.end))}');
+        await _post(
+          loan.id,
+          TxType.interestAccrual,
+          p.interest,
+          dayNum(p.cycle.end),
+          periodEnd: dayNum(p.cycle.end),
+          note: 'Interest for cycle ending ${_fmt(dayNum(p.cycle.end))}',
+        );
         n++;
       }
     }
-    await (_db.update(_db.loans)..where((l) => l.id.equals(loan.id)))
-        .write(LoansCompanion(accruedThroughDay: Value(dayNum(plan.last.cycle.end))));
+    await (_db.update(_db.loans)..where((l) => l.id.equals(loan.id))).write(
+      LoansCompanion(accruedThroughDay: Value(dayNum(plan.last.cycle.end))),
+    );
     return n;
   }
 
@@ -297,9 +422,9 @@ class LendingService {
   /// have a cycle due are loaded in full.
   Future<int> accrueAll({DateTime? asOf}) async {
     final day = dayNum(asOf ?? DateTime.now());
-    final active = await (_db.select(_db.loans)
-          ..where((l) => l.status.equals(LoanStatus.active.index)))
-        .get();
+    final active = await (_db.select(
+      _db.loans,
+    )..where((l) => l.status.equals(LoanStatus.active.index))).get();
     var posted = 0;
     for (final loan in active) {
       final next = nextDueAfter(dayToDate(loan.accruedThroughDay), loan.dueDay);
@@ -320,10 +445,12 @@ class LendingService {
     String? note,
   }) async {
     final day = dayNum(date);
-    if (day > todayNum()) throw ValidationException('Collection date cannot be in the future');
+    if (day > todayNum())
+      throw ValidationException('Collection date cannot be in the future');
     return _db.transaction(() async {
       final loan = await _loan(loanId);
-      if (day < loan.startDay) throw ValidationException('Date is before the loan started');
+      if (day < loan.startDay)
+        throw ValidationException('Date is before the loan started');
       await _accrueLoan(loan, todayNum());
       final b = await balanceOf(loanId);
       try {
@@ -336,48 +463,92 @@ class LendingService {
       } on PostingException catch (e) {
         throw ValidationException(e.message);
       }
-      final cid = await _db.into(_db.collections).insert(CollectionsCompanion.insert(
-            loanId: loanId,
-            borrowerId: loan.borrowerId,
-            day: day,
-            interestPaise: interestPaise,
-            principalPaise: principalPaise,
-            paymentMode: Value(paymentMode),
-            note: Value(note),
-            createdAt: DateTime.now(),
-          ));
+      final cid = await _db
+          .into(_db.collections)
+          .insert(
+            CollectionsCompanion.insert(
+              loanId: loanId,
+              borrowerId: loan.borrowerId,
+              day: day,
+              interestPaise: interestPaise,
+              principalPaise: principalPaise,
+              paymentMode: Value(paymentMode),
+              note: Value(note),
+              createdAt: DateTime.now(),
+            ),
+          );
       if (interestPaise > 0) {
-        await _post(loanId, TxType.interestCollection, interestPaise, day, collectionId: cid, note: note);
+        await _post(
+          loanId,
+          TxType.interestCollection,
+          interestPaise,
+          day,
+          collectionId: cid,
+          note: note,
+        );
       }
       if (principalPaise > 0) {
-        await _post(loanId, TxType.principalRepayment, principalPaise, day, collectionId: cid, note: note);
+        await _post(
+          loanId,
+          TxType.principalRepayment,
+          principalPaise,
+          day,
+          collectionId: cid,
+          note: note,
+        );
       }
-      await _audit('collection', cid, 'create',
-          {'loanId': loanId, 'interest': interestPaise, 'principal': principalPaise, 'day': _fmt(day)});
+      await _audit('collection', cid, 'create', {
+        'loanId': loanId,
+        'interest': interestPaise,
+        'principal': principalPaise,
+        'day': _fmt(day),
+      });
       return cid;
     });
   }
 
   /// Cancels a collection by posting reversal rows. Nothing is deleted.
-  Future<void> reverseCollection(int collectionId, {required String reason}) async {
-    if (reason.trim().isEmpty) throw ValidationException('A reason is required');
+  Future<void> reverseCollection(
+    int collectionId, {
+    required String reason,
+  }) async {
+    if (reason.trim().isEmpty)
+      throw ValidationException('A reason is required');
     await _db.transaction(() async {
-      final c = await (_db.select(_db.collections)..where((t) => t.id.equals(collectionId))).getSingleOrNull();
+      final c = await (_db.select(
+        _db.collections,
+      )..where((t) => t.id.equals(collectionId))).getSingleOrNull();
       if (c == null) throw ValidationException('Collection not found');
       if (c.reversedAt != null) throw ValidationException('Already reversed');
-      final rows = await (_db.select(_db.ledgerEntries)..where((e) => e.collectionId.equals(collectionId))).get();
+      final rows = await (_db.select(
+        _db.ledgerEntries,
+      )..where((e) => e.collectionId.equals(collectionId))).get();
       for (final r in rows) {
-        await _post(r.loanId, TxType.reversal, r.amountPaise, r.effectiveDay,
-            reverses: r.id, collectionId: collectionId, note: 'Reversed: ${reason.trim()}');
+        await _post(
+          r.loanId,
+          TxType.reversal,
+          r.amountPaise,
+          r.effectiveDay,
+          reverses: r.id,
+          collectionId: collectionId,
+          note: 'Reversed: ${reason.trim()}',
+        );
       }
-      await (_db.update(_db.collections)..where((t) => t.id.equals(collectionId)))
+      await (_db.update(_db.collections)
+            ..where((t) => t.id.equals(collectionId)))
           .write(CollectionsCompanion(reversedAt: Value(DateTime.now())));
       final loan = await _loan(c.loanId);
       if (loan.status == LoanStatus.closed.index) {
-        await (_db.update(_db.loans)..where((l) => l.id.equals(loan.id)))
-            .write(LoansCompanion(status: Value(LoanStatus.active.index), closedDay: const Value(null)));
+        await (_db.update(_db.loans)..where((l) => l.id.equals(loan.id))).write(
+          LoansCompanion(
+            status: Value(LoanStatus.active.index),
+            closedDay: const Value(null),
+          ),
+        );
       }
-      await _audit('collection', collectionId, 'reverse', {'reason': reason.trim()});
+      await _audit('collection', collectionId, 'reverse', {
+        'reason': reason.trim(),
+      });
     });
   }
 
@@ -388,18 +559,28 @@ class LendingService {
     required Paise signedPaise,
     required String reason,
   }) async {
-    if (reason.trim().isEmpty) throw ValidationException('A reason is required');
-    if (signedPaise == 0) throw ValidationException('Adjustment cannot be zero');
+    if (reason.trim().isEmpty)
+      throw ValidationException('A reason is required');
+    if (signedPaise == 0)
+      throw ValidationException('Adjustment cannot be zero');
     await _db.transaction(() async {
       final loan = await _loan(loanId);
       final b = await balanceOf(loanId);
       if ((isInterest ? b.interest : b.principal) + signedPaise < 0) {
         throw ValidationException('Adjustment would make the balance negative');
       }
-      await _post(loanId, isInterest ? TxType.interestAdjustment : TxType.principalAdjustment,
-          signedPaise, todayNum(), note: reason.trim());
-      await _audit('loan', loan.id, 'adjust',
-          {'kind': isInterest ? 'interest' : 'principal', 'amount': signedPaise, 'reason': reason.trim()});
+      await _post(
+        loanId,
+        isInterest ? TxType.interestAdjustment : TxType.principalAdjustment,
+        signedPaise,
+        todayNum(),
+        note: reason.trim(),
+      );
+      await _audit('loan', loan.id, 'adjust', {
+        'kind': isInterest ? 'interest' : 'principal',
+        'amount': signedPaise,
+        'reason': reason.trim(),
+      });
     });
   }
 
@@ -409,15 +590,19 @@ class LendingService {
   /// interest that falls due this month but is not posted yet, plus the fixed
   /// monthly principal where configured.
   Future<List<DueRow>> dueSheet(int year, int month) async {
-    final monthEnd = dayNum(DateTime.utc(year, month, daysInMonth(year, month)));
-    final loans = await (_db.select(_db.loans)..where((l) => l.status.equals(LoanStatus.active.index))).get();
+    final monthEnd = dayNum(
+      DateTime.utc(year, month, daysInMonth(year, month)),
+    );
+    final loans = await (_db.select(
+      _db.loans,
+    )..where((l) => l.status.equals(LoanStatus.active.index))).get();
     if (loans.isEmpty) return const [];
     final bal = await allBalances();
     final borrowers = {
-      for (final b in await _db.select(_db.borrowers).get()) b.id: b
+      for (final b in await _db.select(_db.borrowers).get()) b.id: b,
     };
     final groups = {
-      for (final g in await _db.select(_db.borrowerGroups).get()) g.id: g.name
+      for (final g in await _db.select(_db.borrowerGroups).get()) g.id: g.name,
     };
     final rows = <DueRow>[];
     for (final loan in loans) {
@@ -428,35 +613,51 @@ class LendingService {
         final entries = await entriesOf(loan.id);
         final posted = {
           for (final e in entries)
-            if (e.type == TxType.interestAccrual.index && e.periodEndDay != null)
-              dayToDate(e.periodEndDay!)
+            if (e.type == TxType.interestAccrual.index &&
+                e.periodEndDay != null)
+              dayToDate(e.periodEndDay!),
         };
-        upcoming = _plan(loan, entries, await _rates(loan.id), dayNum(due), posted: posted)
-            .fold(0, (s, p) => s + p.interest);
+        upcoming = _plan(
+          loan,
+          entries,
+          await _rates(loan.id),
+          dayNum(due),
+          posted: posted,
+        ).fold(0, (s, p) => s + p.interest);
       }
       var principalDue = 0;
-      if (loan.repaymentMode != RepaymentMode.flexible.index && loan.monthlyPrincipalPaise != null) {
+      if (loan.repaymentMode != RepaymentMode.flexible.index &&
+          loan.monthlyPrincipalPaise != null) {
         principalDue = scheduledPrincipalDue(
-            monthlyPaise: loan.monthlyPrincipalPaise!, carriedOverPaise: 0, outstandingPrincipal: b.principal);
+          monthlyPaise: loan.monthlyPrincipalPaise!,
+          carriedOverPaise: 0,
+          outstandingPrincipal: b.principal,
+        );
       }
       final interestDue = b.interest + upcoming;
       if (interestDue == 0 && principalDue == 0) continue;
       final br = borrowers[loan.borrowerId]!;
-      rows.add(DueRow(
-        loanId: loan.id,
-        borrowerId: br.id,
-        borrowerName: br.name,
-        groupId: br.groupId,
-        groupName: br.groupId == null ? null : groups[br.groupId],
-        dueDay: due.day,
-        interestDue: interestDue,
-        principalDue: principalDue,
-        outstandingPrincipal: b.principal,
-      ));
+      rows.add(
+        DueRow(
+          loanId: loan.id,
+          borrowerId: br.id,
+          borrowerName: br.name,
+          groupId: br.groupId,
+          groupName: br.groupId == null ? null : groups[br.groupId],
+          dueDay: due.day,
+          interestDue: interestDue,
+          principalDue: principalDue,
+          outstandingPrincipal: b.principal,
+        ),
+      );
     }
     rows.sort((a, b) {
       final g = (a.groupName ?? '~').compareTo(b.groupName ?? '~');
-      return g != 0 ? g : a.dueDay != b.dueDay ? a.dueDay.compareTo(b.dueDay) : a.borrowerName.compareTo(b.borrowerName);
+      return g != 0
+          ? g
+          : a.dueDay != b.dueDay
+          ? a.dueDay.compareTo(b.dueDay)
+          : a.borrowerName.compareTo(b.borrowerName);
     });
     assert(monthEnd > 0);
     return rows;
@@ -465,29 +666,37 @@ class LendingService {
   static String monthKey(int y, int m) => '$y-${m.toString().padLeft(2, '0')}';
 
   Future<bool> hasSnapshot(int y, int m) async =>
-      (await (_db.select(_db.dueSnapshots)..where((s) => s.month.equals(monthKey(y, m)))..limit(1)).get())
+      (await (_db.select(_db.dueSnapshots)
+                ..where((s) => s.month.equals(monthKey(y, m)))
+                ..limit(1))
+              .get())
           .isNotEmpty;
 
   /// Freezes the month's sheet. A frozen month is never regenerated.
   Future<int> freezeMonth(int y, int m) async {
-    if (await hasSnapshot(y, m)) throw ValidationException('This month is already frozen');
+    if (await hasSnapshot(y, m))
+      throw ValidationException('This month is already frozen');
     final rows = await dueSheet(y, m);
     await _db.transaction(() async {
       final now = DateTime.now();
       for (final r in rows) {
-        await _db.into(_db.dueSnapshots).insert(DueSnapshotsCompanion.insert(
-              month: monthKey(y, m),
-              loanId: r.loanId,
-              borrowerId: r.borrowerId,
-              borrowerName: r.borrowerName,
-              groupId: Value(r.groupId),
-              groupName: Value(r.groupName),
-              dueDay: r.dueDay,
-              interestDuePaise: r.interestDue,
-              principalDuePaise: r.principalDue,
-              outstandingPrincipalPaise: r.outstandingPrincipal,
-              generatedAt: now,
-            ));
+        await _db
+            .into(_db.dueSnapshots)
+            .insert(
+              DueSnapshotsCompanion.insert(
+                month: monthKey(y, m),
+                loanId: r.loanId,
+                borrowerId: r.borrowerId,
+                borrowerName: r.borrowerName,
+                groupId: Value(r.groupId),
+                groupName: Value(r.groupName),
+                dueDay: r.dueDay,
+                interestDuePaise: r.interestDue,
+                principalDuePaise: r.principalDue,
+                outstandingPrincipalPaise: r.outstandingPrincipal,
+                generatedAt: now,
+              ),
+            );
       }
       await _audit('due_sheet', y * 100 + m, 'freeze', {'rows': rows.length});
     });
@@ -495,18 +704,22 @@ class LendingService {
   }
 
   Future<List<DueRow>> snapshotRows(int y, int m) async =>
-      (await (_db.select(_db.dueSnapshots)..where((s) => s.month.equals(monthKey(y, m)))).get())
-          .map((s) => DueRow(
-                loanId: s.loanId,
-                borrowerId: s.borrowerId,
-                borrowerName: s.borrowerName,
-                groupId: s.groupId,
-                groupName: s.groupName,
-                dueDay: s.dueDay,
-                interestDue: s.interestDuePaise,
-                principalDue: s.principalDuePaise,
-                outstandingPrincipal: s.outstandingPrincipalPaise,
-              ))
+      (await (_db.select(
+            _db.dueSnapshots,
+          )..where((s) => s.month.equals(monthKey(y, m)))).get())
+          .map(
+            (s) => DueRow(
+              loanId: s.loanId,
+              borrowerId: s.borrowerId,
+              borrowerName: s.borrowerName,
+              groupId: s.groupId,
+              groupName: s.groupName,
+              dueDay: s.dueDay,
+              interestDue: s.interestDuePaise,
+              principalDue: s.principalDuePaise,
+              outstandingPrincipal: s.outstandingPrincipalPaise,
+            ),
+          )
           .toList()
         ..sort((a, b) {
           final g = (a.groupName ?? '~').compareTo(b.groupName ?? '~');
@@ -515,15 +728,20 @@ class LendingService {
 
   // ---- misc ---------------------------------------------------------------
 
-  Stream<List<Loan>> watchLoansOf(int borrowerId) => (_db.select(_db.loans)
-        ..where((l) => l.borrowerId.equals(borrowerId))
-        ..orderBy([(l) => OrderingTerm.desc(l.id)]))
-      .watch();
+  Stream<List<Loan>> watchLoansOf(int borrowerId) =>
+      (_db.select(_db.loans)
+            ..where((l) => l.borrowerId.equals(borrowerId))
+            ..orderBy([(l) => OrderingTerm.desc(l.id)]))
+          .watch();
 
-  Stream<List<Collection>> watchCollectionsOf(int loanId) => (_db.select(_db.collections)
-        ..where((c) => c.loanId.equals(loanId))
-        ..orderBy([(c) => OrderingTerm.desc(c.day), (c) => OrderingTerm.desc(c.id)]))
-      .watch();
+  Stream<List<Collection>> watchCollectionsOf(int loanId) =>
+      (_db.select(_db.collections)
+            ..where((c) => c.loanId.equals(loanId))
+            ..orderBy([
+              (c) => OrderingTerm.desc(c.day),
+              (c) => OrderingTerm.desc(c.id),
+            ]))
+          .watch();
 
   Future<List<RateTerm>> ratesOf(int loanId) => _rates(loanId);
 
