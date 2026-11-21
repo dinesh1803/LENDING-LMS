@@ -132,17 +132,31 @@ class DueSheetPage extends ConsumerWidget {
                   children.add(
                     FadeSlideIn(
                       index: idx,
-                      child: ListTile(
-                        title: Text(r.borrowerName),
-                        subtitle: Text(
-                          'Due ${r.dueDay} · interest ${inr(r.interestDue)}'
-                          '${r.principalDue > 0 ? ' · principal ${inr(r.principalDue)}' : ''}',
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                        child: Card(
+                          clipBehavior: Clip.antiAlias,
+                          child: ListTile(
+                            leading: Avatar(name: r.borrowerName, radius: 20),
+                            title: Text(
+                              r.borrowerName,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            subtitle: Text(
+                              'Due ${r.dueDay} · interest ${inr(r.interestDue)}'
+                              '${r.principalDue > 0 ? ' · principal ${inr(r.principalDue)}' : ''}',
+                            ),
+                            trailing: Text(
+                              inr(r.totalDue),
+                              style: t.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            onTap: () => context.push('/loans/${r.loanId}'),
+                          ),
                         ),
-                        trailing: Text(
-                          inr(r.totalDue),
-                          style: t.textTheme.titleSmall,
-                        ),
-                        onTap: () => context.push('/loans/${r.loanId}'),
                       ),
                     ),
                   );

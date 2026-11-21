@@ -271,7 +271,7 @@ class BorrowerDetailPage extends ConsumerWidget {
                       child: FilledButton.icon(
                         onPressed: () => _whatsapp(context, ref, b),
                         icon: const Icon(Icons.chat),
-                        label: const Text('WhatsApp reminder'),
+                        label: const Text('WhatsApp'),
                       ),
                     ),
                   ],
