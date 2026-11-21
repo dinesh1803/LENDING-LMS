@@ -7,6 +7,7 @@ import 'app/theme.dart';
 import 'data/auto_backup.dart';
 import 'data/db_open.dart';
 import 'data/lending.dart';
+import 'data/reminders.dart';
 import 'features/security/app_lock.dart';
 import 'features/security/pin_store.dart';
 
@@ -19,8 +20,12 @@ Future<void> main() async {
   } catch (e) {
     debugPrint('accrual failed: $e');
   }
+  Reminders.reschedule(db);
   AutoBackup().runIfDue(db); // fire and forget, errors are recorded
-  AppLifecycleListener(onPause: () => AutoBackup().runIfDue(db));
+  AppLifecycleListener(onPause: () {
+    AutoBackup().runIfDue(db);
+    Reminders.reschedule(db);
+  });
   runApp(ProviderScope(
     overrides: [databaseProvider.overrideWithValue(db)],
     child: const LmsApp(),
