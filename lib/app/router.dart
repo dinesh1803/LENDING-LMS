@@ -8,6 +8,7 @@ import '../features/groups/groups_page.dart';
 import '../features/import/import_page.dart';
 import '../features/loans/loan_detail_page.dart';
 import '../features/loans/loan_form_page.dart';
+import '../features/reports/reports_page.dart';
 import '../features/settings/settings_page.dart';
 import '../features/shell/shell.dart';
 
@@ -39,6 +40,12 @@ GoRouter buildRouter() => GoRouter(
           path: '/loans/:id',
           builder: (_, s) => LoanDetailPage(loanId: int.parse(s.pathParameters['id']!)),
         ),
+        GoRoute(path: '/reports', builder: (_, _) => const ReportsPage()),
+        GoRoute(
+          path: '/reports/statement/:id',
+          builder: (_, st) => ReportViewPage(kind: 'statement', borrowerId: int.parse(st.pathParameters['id']!)),
+        ),
+        GoRoute(path: '/reports/:kind', builder: (_, st) => ReportViewPage(kind: st.pathParameters['kind']!)),
         GoRoute(path: '/import', builder: (_, _) => const ImportPage()),
         GoRoute(path: '/settings', builder: (_, _) => const SettingsPage()),
         GoRoute(path: '/borrowers/new', builder: (_, _) => const BorrowerFormPage()),

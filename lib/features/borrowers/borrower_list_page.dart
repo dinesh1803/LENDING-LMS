@@ -171,6 +171,10 @@ class BorrowerDetailPage extends ConsumerWidget {
         return Scaffold(
           appBar: AppBar(title: Text(borrowerCode(b.id)), actions: [
             IconButton(
+                tooltip: 'Statement',
+                icon: const Icon(Icons.receipt_long_outlined),
+                onPressed: () => context.push('/reports/statement/${b.id}')),
+            IconButton(
                 tooltip: 'Edit',
                 icon: const Icon(Icons.edit_outlined),
                 onPressed: () => context.push('/borrowers/${b.id}/edit')),

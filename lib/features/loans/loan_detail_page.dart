@@ -8,7 +8,9 @@ import '../../core/finance/ledger.dart' show TxType;
 import '../../core/finance/money.dart';
 import '../../data/app_database.dart';
 import '../../data/lending.dart';
+import '../../data/reports.dart';
 import '../../data/tables.dart';
+import '../reports/reports_page.dart';
 
 const _typeLabels = {
   TxType.openingPrincipal: 'Principal',
@@ -88,11 +90,18 @@ class LoanDetailPage extends ConsumerWidget {
                   contentPadding: EdgeInsets.zero,
                   title: Text('${inr(c.interestPaise + c.principalPaise)} · ${c.paymentMode}'),
                   subtitle: Text('${fmtDay(c.day)} · interest ${inr(c.interestPaise)} · principal ${inr(c.principalPaise)}'),
-                  trailing: IconButton(
-                    tooltip: 'Reverse',
-                    icon: const Icon(Icons.undo),
-                    onPressed: () => _reverse(context, ref, c),
-                  ),
+                  trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                    IconButton(
+                      tooltip: 'Share receipt',
+                      icon: const Icon(Icons.receipt_outlined),
+                      onPressed: () => _receipt(context, ref, c, bal.total),
+                    ),
+                    IconButton(
+                      tooltip: 'Reverse',
+                      icon: const Icon(Icons.undo),
+                      onPressed: () => _reverse(context, ref, c),
+                    ),
+                  ]),
                 ),
             ],
           ]),
@@ -127,6 +136,20 @@ class LoanDetailPage extends ConsumerWidget {
     try {
       await ref.read(lendingProvider).adjust(
           loanId: loanId, isInterest: res.interest, signedPaise: res.paise, reason: res.reason);
+    } catch (e) {
+      if (context.mounted) showError(context, e);
+    }
+  }
+
+  Future<void> _receipt(BuildContext context, WidgetRef ref, Collection c, Paise balance) async {
+    try {
+      final db = ref.read(databaseProvider);
+      final loan = await (db.select(db.loans)..where((l) => l.id.equals(c.loanId))).getSingle();
+      final b = await (db.select(db.borrowers)..where((x) => x.id.equals(loan.borrowerId))).getSingle();
+      final bytes = await ReportExport.receipt(
+          collectionId: c.id, borrower: b.name, day: c.day, mode: c.paymentMode,
+          interestPaise: c.interestPaise, principalPaise: c.principalPaise, balanceAfter: balance);
+      await shareBytes(bytes, 'receipt_${c.id}.pdf', 'application/pdf');
     } catch (e) {
       if (context.mounted) showError(context, e);
     }

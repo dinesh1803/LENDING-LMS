@@ -21,6 +21,7 @@ class DashboardPage extends ConsumerWidget {
     return Scaffold(
       body: CustomScrollView(slivers: [
         SliverAppBar.large(title: const Text('Lending'), actions: [
+          IconButton(tooltip: 'Reports', icon: const Icon(Icons.bar_chart_rounded), onPressed: () => context.push('/reports')),
           IconButton(tooltip: 'Settings and backup', icon: const Icon(Icons.settings_outlined), onPressed: () => context.push('/settings')),
         ]),
         SliverPadding(
