@@ -48,9 +48,25 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   Future<void> _autoSetup() async {
     final auto = AutoBackup();
-    if (await auto.enabled) {
-      await auto.disable();
-      if (mounted) setState(() {});
+    final isOn = await auto.enabled;
+    if (!mounted) return;
+    if (isOn) {
+      final off = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('Turn off automatic backup?'),
+          content: const Text('Without it, losing or resetting this phone loses all your records.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Keep on')),
+            TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Turn off')),
+          ],
+        ),
+      );
+      if (off == true) {
+        await auto.disable();
+        ref.invalidate(backupHealthProvider);
+        if (mounted) setState(() {});
+      }
       return;
     }
     final pass = await _ask('Backup passphrase', 'Passphrase (min 8 characters)', confirm: true);
@@ -63,6 +79,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final err = ok ? null : (await auto.lastError()) ?? 'Backup failed';
     if (!mounted) return;
     setState(() => _busy = false);
+    ref.invalidate(backupHealthProvider);
     if (err != null) showError(context, err);
   }
 

@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/app_database.dart';
+import '../data/auto_backup.dart';
 import '../data/lending.dart';
 import '../data/repositories.dart';
 import '../data/tables.dart';
@@ -121,3 +122,6 @@ final dueFrozenProvider = FutureProvider.autoDispose<bool>((ref) async {
   final (y, m) = ref.watch(dueMonthProvider);
   return ref.watch(lendingProvider).hasSnapshot(y, m);
 });
+
+/// Invalidate after changing backup settings.
+final backupHealthProvider = FutureProvider.autoDispose<BackupHealth>((ref) => AutoBackup().health());

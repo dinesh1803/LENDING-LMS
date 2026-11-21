@@ -6,6 +6,7 @@ import '../../app/format.dart';
 import '../../app/providers.dart';
 import '../../app/theme.dart';
 import '../../app/widgets.dart';
+import '../../data/auto_backup.dart';
 
 class DashboardPage extends ConsumerWidget {
   const DashboardPage({super.key});
@@ -27,6 +28,7 @@ class DashboardPage extends ConsumerWidget {
         SliverPadding(
           padding: kPagePadding,
           sliver: SliverList.list(children: [
+            const _BackupBanner(),
             FadeSlideIn(
               child: Container(
                 padding: const EdgeInsets.all(22),
@@ -121,6 +123,68 @@ class _StatCard extends StatelessWidget {
               Text(label, style: t.textTheme.bodyMedium),
             ]),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+bool _nagShown = false;
+
+/// Shown until backups work. Also asks once per app launch.
+class _BackupBanner extends ConsumerStatefulWidget {
+  const _BackupBanner();
+  @override
+  ConsumerState<_BackupBanner> createState() => _BackupBannerState();
+}
+
+class _BackupBannerState extends ConsumerState<_BackupBanner> {
+  @override
+  Widget build(BuildContext context) {
+    final h = ref.watch(backupHealthProvider).value;
+    if (h == null || h == BackupHealth.ok) return const SizedBox.shrink();
+    if (h == BackupHealth.off && !_nagShown) {
+      _nagShown = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) return;
+        final go = await showDialog<bool>(
+          context: context,
+          builder: (c) => AlertDialog(
+            icon: const Icon(Icons.cloud_off_outlined),
+            title: const Text('Turn on backup now'),
+            content: const Text('Your records live only on this phone. If it is lost, reset or the app is uninstalled, everything is gone. '
+                'Pick a Google Drive folder and the app will back up there by itself.'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Later')),
+              FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Set up')),
+            ],
+          ),
+        );
+        if (go == true && context.mounted) {
+          await context.push('/settings');
+          ref.invalidate(backupHealthProvider);
+        }
+      });
+    }
+    final t = Theme.of(context);
+    final msg = switch (h) {
+      BackupHealth.off => 'Backup is off. Your data exists only on this phone.',
+      BackupHealth.failing => 'Last backup failed. Tap to fix.',
+      _ => 'No backup for over 3 days. Open the app on Wi-Fi or tap to check.',
+    };
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Material(
+        color: t.colorScheme.errorContainer,
+        borderRadius: BorderRadius.circular(Tokens.radius),
+        child: ListTile(
+          leading: Icon(Icons.warning_amber_rounded, color: t.colorScheme.onErrorContainer),
+          title: Text(msg, style: TextStyle(color: t.colorScheme.onErrorContainer)),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () async {
+            await context.push('/settings');
+            ref.invalidate(backupHealthProvider);
+          },
         ),
       ),
     );

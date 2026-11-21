@@ -5,6 +5,16 @@ import 'package:saf_util/saf_util.dart';
 import 'app_database.dart';
 import 'backup.dart';
 
+enum BackupHealth { off, failing, stale, ok }
+
+/// Pure so it can be tested: what should the app tell the user about backups?
+BackupHealth backupHealth({required bool enabled, DateTime? last, String? error, required DateTime now}) {
+  if (!enabled) return BackupHealth.off;
+  if (error != null) return BackupHealth.failing;
+  if (last == null || now.difference(last) > const Duration(days: 3)) return BackupHealth.stale;
+  return BackupHealth.ok;
+}
+
 /// Free automatic backup: the user picks a folder once (a Google Drive folder
 /// works, Drive shows up in Android's folder picker) and the app writes an
 /// encrypted backup there. No Google Cloud project or API key is involved.
@@ -27,6 +37,9 @@ class AutoBackup {
   }
 
   Future<String?> lastError() => _s.read(key: _kErr);
+
+  Future<BackupHealth> health() async => backupHealth(
+      enabled: await enabled, last: await lastSuccess(), error: await lastError(), now: DateTime.now());
 
   Future<bool> get enabled async => await folder() != null && await _s.read(key: _kPass) != null;
 

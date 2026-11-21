@@ -1,11 +1,13 @@
 import 'package:animations/animations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/format.dart';
 import '../../app/providers.dart';
 import '../../app/widgets.dart';
+import '../../data/app_database.dart' show Borrower;
 import '../../data/repositories.dart';
 import '../../data/tables.dart';
 
@@ -195,6 +197,16 @@ class BorrowerDetailPage extends ConsumerWidget {
             if (archived)
               const Center(child: Padding(padding: EdgeInsets.only(top: 6), child: Chip(label: Text('Archived')))),
             const SizedBox(height: 16),
+            if (b.mobile != null)
+              Row(children: [
+                Expanded(child: OutlinedButton.icon(
+                    onPressed: () => launchUrl(Uri.parse('tel:${b.mobile}')),
+                    icon: const Icon(Icons.call), label: const Text('Call'))),
+                const SizedBox(width: 8),
+                Expanded(child: FilledButton.icon(
+                    onPressed: () => _whatsapp(context, ref, b),
+                    icon: const Icon(Icons.chat), label: const Text('WhatsApp reminder'))),
+              ]),
             info(Icons.phone_outlined, 'Mobile', b.mobile),
             info(Icons.phone_forwarded_outlined, 'Alternate mobile', b.alternateMobile),
             info(Icons.home_outlined, 'Address', b.address),
@@ -206,6 +218,23 @@ class BorrowerDetailPage extends ConsumerWidget {
       },
     );
   }
+}
+
+Future<void> _whatsapp(BuildContext context, WidgetRef ref, Borrower b) async {
+  final loans = await ref.read(lendingProvider).watchLoansOf(b.id).first;
+  final bal = ref.read(balancesProvider).value ?? const {};
+  var p = 0, i = 0;
+  for (final l in loans) {
+    p += bal[l.id]?.principal ?? 0;
+    i += bal[l.id]?.interest ?? 0;
+  }
+  var num = (b.mobile ?? '').replaceAll(RegExp(r'[^0-9]'), '');
+  if (num.length == 10) num = '91$num'; // assume India for bare 10-digit numbers
+  final text = 'Hello ${b.name}, this is a reminder from me. Your pending interest is ${inr(i)} and '
+      'outstanding principal is ${inr(p)} (total ${inr(p + i)}). Please pay at your earliest. Thank you.';
+  final ok = await launchUrl(Uri.parse('https://wa.me/$num?text=${Uri.encodeComponent(text)}'),
+      mode: LaunchMode.externalApplication);
+  if (!ok && context.mounted) showError(context, 'Could not open WhatsApp');
 }
 
 class _LoansSection extends ConsumerWidget {
