@@ -1,0 +1,132 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'theme.dart';
+
+bool reduceMotion(BuildContext context) =>
+    MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+
+/// Fades and slides a child in once. Delay grows with [index] (capped) to
+/// give lists a quick staggered entrance. No motion when the system asks for
+/// reduced animations.
+class FadeSlideIn extends StatelessWidget {
+  const FadeSlideIn({super.key, required this.child, this.index = 0});
+  final Widget child;
+  final int index;
+
+  @override
+  Widget build(BuildContext context) {
+    if (reduceMotion(context)) return child;
+    final delay = (index.clamp(0, 8)) * 35;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: Duration(milliseconds: 260 + delay),
+      curve: Curves.easeOutCubic,
+      builder: (context, t, child) => Opacity(
+        opacity: t,
+        child: Transform.translate(offset: Offset(0, (1 - t) * 14), child: child),
+      ),
+      child: child,
+    );
+  }
+}
+
+/// Counts up to [value] when first shown and whenever it changes.
+class CountUpText extends StatelessWidget {
+  const CountUpText(this.value, {super.key, this.style});
+  final int value;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) {
+    if (reduceMotion(context)) return Text('$value', style: style);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: value.toDouble()),
+      duration: const Duration(milliseconds: 700),
+      curve: Curves.easeOutCubic,
+      builder: (_, v, _) => Text('${v.round()}', style: style),
+    );
+  }
+}
+
+class Avatar extends StatelessWidget {
+  const Avatar({super.key, required this.name, this.radius = 24, this.heroTag});
+  final String name;
+  final double radius;
+  final Object? heroTag;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final initials = name
+        .trim()
+        .split(RegExp(r'\s+'))
+        .take(2)
+        .map((w) => w.isEmpty ? '' : w[0].toUpperCase())
+        .join();
+    final avatar = CircleAvatar(
+      radius: radius,
+      backgroundColor: scheme.primaryContainer,
+      foregroundColor: scheme.onPrimaryContainer,
+      child: Text(initials,
+          style: TextStyle(
+              fontWeight: FontWeight.w700, fontSize: radius * .7)),
+    );
+    return heroTag == null ? avatar : Hero(tag: heroTag!, child: avatar);
+  }
+}
+
+class EmptyState extends StatelessWidget {
+  const EmptyState({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.message,
+    this.action,
+  });
+  final IconData icon;
+  final String title;
+  final String? message;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: FadeSlideIn(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Container(
+              padding: const EdgeInsets.all(22),
+              decoration: BoxDecoration(
+                  color: t.colorScheme.primaryContainer.withValues(alpha: .6),
+                  shape: BoxShape.circle),
+              child: Icon(icon, size: 40, color: t.colorScheme.primary),
+            ),
+            const SizedBox(height: 18),
+            Text(title, style: t.textTheme.titleMedium),
+            if (message != null) ...[
+              const SizedBox(height: 6),
+              Text(message!,
+                  textAlign: TextAlign.center,
+                  style: t.textTheme.bodyMedium
+                      ?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+            ],
+            if (action != null) ...[const SizedBox(height: 18), action!],
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+void showError(BuildContext context, Object error) {
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(
+      content: Text(error.toString()),
+      backgroundColor: Theme.of(context).colorScheme.error,
+    ));
+}
+
+const kPagePadding = EdgeInsets.symmetric(horizontal: Tokens.gutter);

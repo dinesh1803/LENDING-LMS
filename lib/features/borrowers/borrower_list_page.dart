@@ -1,0 +1,210 @@
+import 'package:animations/animations.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../app/providers.dart';
+import '../../app/widgets.dart';
+import '../../data/repositories.dart';
+import '../../data/tables.dart';
+
+class BorrowerListPage extends ConsumerStatefulWidget {
+  const BorrowerListPage({super.key});
+  @override
+  ConsumerState<BorrowerListPage> createState() => _State();
+}
+
+class _State extends ConsumerState<BorrowerListPage> {
+  final _scroll = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(() {
+      if (_scroll.position.extentAfter < 400) {
+        final f = ref.read(borrowerFilterProvider);
+        final n = ref.read(borrowersProvider).value?.length ?? 0;
+        if (n >= f.limit) ref.read(borrowerFilterProvider.notifier).loadMore();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final filter = ref.watch(borrowerFilterProvider);
+    final notifier = ref.read(borrowerFilterProvider.notifier);
+    final rows = ref.watch(borrowersProvider);
+    final groups = ref.watch(activeGroupsProvider).value ?? const [];
+    final archived = filter.status == BorrowerStatus.archived;
+
+    return Scaffold(
+      appBar: AppBar(title: Text(archived ? 'Archived borrowers' : 'Borrowers'), actions: [
+        IconButton(
+          tooltip: archived ? 'Show active' : 'Show archived',
+          icon: Icon(archived ? Icons.people : Icons.inventory_2_outlined),
+          onPressed: () => notifier.setStatus(
+              archived ? BorrowerStatus.active : BorrowerStatus.archived),
+        ),
+      ]),
+      floatingActionButton: FloatingActionButton.extended(
+        heroTag: null,
+        onPressed: () => context.push('/borrowers/new'),
+        icon: const Icon(Icons.person_add),
+        label: const Text('Add'),
+      ),
+      body: Column(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+          child: TextField(
+            decoration: const InputDecoration(
+                hintText: 'Search name, mobile or B-0001',
+                prefixIcon: Icon(Icons.search)),
+            onChanged: notifier.setQuery,
+          ),
+        ),
+        SizedBox(
+          height: 44,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: kPagePadding,
+            children: [
+              _chip('All', filter.group.kind == 0, () => notifier.setGroup(const GroupFilter.any())),
+              _chip('Ungrouped', filter.group.kind == 1, () => notifier.setGroup(const GroupFilter.ungrouped())),
+              for (final g in groups)
+                _chip(g.name, filter.group.kind == 2 && filter.group.groupId == g.id,
+                    () => notifier.setGroup(GroupFilter.group(g.id))),
+            ],
+          ),
+        ),
+        Expanded(
+          child: rows.when(
+            loading: () => const Center(child: CircularProgressIndicator()),
+            error: (e, _) => Center(child: Text('$e')),
+            data: (list) => list.isEmpty
+                ? EmptyState(
+                    icon: Icons.people_outline,
+                    title: filter.query.isEmpty ? 'No borrowers yet' : 'No matches',
+                    message: filter.query.isEmpty
+                        ? 'Add your first borrower to get started.'
+                        : 'Try a different name, mobile or ID.')
+                : ListView.separated(
+                    controller: _scroll,
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+                    itemCount: list.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 10),
+                    itemBuilder: (_, i) => FadeSlideIn(
+                        key: ValueKey(list[i].borrower.id),
+                        index: i,
+                        child: _BorrowerTile(row: list[i])),
+                  ),
+          ),
+        ),
+      ]),
+    );
+  }
+
+  Widget _chip(String label, bool selected, VoidCallback onTap) => Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: ChoiceChip(label: Text(label), selected: selected, onSelected: (_) => onTap()),
+      );
+}
+
+class _BorrowerTile extends StatelessWidget {
+  const _BorrowerTile({required this.row});
+  final BorrowerRow row;
+
+  @override
+  Widget build(BuildContext context) {
+    final b = row.borrower;
+    final t = Theme.of(context);
+    return OpenContainer(
+      transitionDuration: const Duration(milliseconds: 320),
+      closedElevation: 0,
+      openElevation: 0,
+      closedColor: t.colorScheme.surfaceContainerLow,
+      openColor: t.colorScheme.surface,
+      middleColor: t.colorScheme.surface,
+      closedShape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: BorderSide(color: t.colorScheme.outlineVariant.withValues(alpha: .5))),
+      closedBuilder: (_, open) => ListTile(
+        onTap: open,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        leading: Avatar(name: b.name),
+        title: Text(b.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+        subtitle: Text([row.code, if (row.groupName != null) row.groupName!, if (b.mobile != null) b.mobile!].join(' · ')),
+        trailing: const Icon(Icons.chevron_right),
+      ),
+      openBuilder: (_, _) => BorrowerDetailPage(borrowerId: b.id),
+    );
+  }
+}
+
+class BorrowerDetailPage extends ConsumerWidget {
+  const BorrowerDetailPage({super.key, required this.borrowerId});
+  final int borrowerId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final repo = ref.watch(borrowerRepoProvider);
+    // Re-read when the list stream emits (edits/archives).
+    ref.watch(borrowersProvider);
+    return FutureBuilder(
+      future: repo.byId(borrowerId),
+      builder: (context, snap) {
+        final b = snap.data;
+        if (b == null) {
+          return Scaffold(appBar: AppBar(), body: const Center(child: CircularProgressIndicator()));
+        }
+        final archived = b.status == BorrowerStatus.archived;
+        final t = Theme.of(context);
+        Widget info(IconData i, String label, String? v) => v == null
+            ? const SizedBox.shrink()
+            : ListTile(leading: Icon(i), title: Text(v), subtitle: Text(label));
+        return Scaffold(
+          appBar: AppBar(title: Text(borrowerCode(b.id)), actions: [
+            IconButton(
+                tooltip: 'Edit',
+                icon: const Icon(Icons.edit_outlined),
+                onPressed: () => context.push('/borrowers/${b.id}/edit')),
+            IconButton(
+              tooltip: archived ? 'Restore' : 'Archive',
+              icon: Icon(archived ? Icons.unarchive_outlined : Icons.archive_outlined),
+              onPressed: () async {
+                await repo.setStatus(b.id, archived ? BorrowerStatus.active : BorrowerStatus.archived);
+                if (context.mounted) Navigator.of(context).pop();
+              },
+            ),
+          ]),
+          body: ListView(padding: kPagePadding, children: [
+            const SizedBox(height: 12),
+            Center(child: Avatar(name: b.name, radius: 44)),
+            const SizedBox(height: 12),
+            Center(child: Text(b.name, style: t.textTheme.headlineSmall)),
+            if (archived)
+              const Center(child: Padding(padding: EdgeInsets.only(top: 6), child: Chip(label: Text('Archived')))),
+            const SizedBox(height: 16),
+            info(Icons.phone_outlined, 'Mobile', b.mobile),
+            info(Icons.phone_forwarded_outlined, 'Alternate mobile', b.alternateMobile),
+            info(Icons.home_outlined, 'Address', b.address),
+            info(Icons.notes_outlined, 'Notes', b.notes),
+            const SizedBox(height: 16),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text('Loans, ledger and statements appear here in the next phases.',
+                    style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+              ),
+            ),
+          ]),
+        );
+      },
+    );
+  }
+}
