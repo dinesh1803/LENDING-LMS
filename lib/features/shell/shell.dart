@@ -23,6 +23,10 @@ class Shell extends StatelessWidget {
               selectedIcon: Icon(Icons.people),
               label: 'Borrowers'),
           NavigationDestination(
+              icon: Icon(Icons.event_note_outlined),
+              selectedIcon: Icon(Icons.event_note),
+              label: 'Due'),
+          NavigationDestination(
               icon: Icon(Icons.folder_copy_outlined),
               selectedIcon: Icon(Icons.folder_copy),
               label: 'Groups'),

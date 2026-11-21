@@ -5,10 +5,17 @@ import 'app/providers.dart';
 import 'app/router.dart';
 import 'app/theme.dart';
 import 'data/db_open.dart';
+import 'data/lending.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final db = await openAppDatabase();
+  // Post any interest cycles that fell due while the app was closed.
+  try {
+    await LendingService(db).accrueAll();
+  } catch (e) {
+    debugPrint('accrual failed: $e');
+  }
   runApp(ProviderScope(
     overrides: [databaseProvider.overrideWithValue(db)],
     child: const LmsApp(),

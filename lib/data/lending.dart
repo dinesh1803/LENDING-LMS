@@ -112,6 +112,13 @@ class LendingService {
     };
   }
 
+  Stream<Map<int, LoanBalance>> watchBalances() async* {
+    yield await allBalances();
+    await for (final _ in _db.tableUpdates(TableUpdateQuery.onTable(_db.ledgerEntries))) {
+      yield await allBalances();
+    }
+  }
+
   // ---- loans --------------------------------------------------------------
 
   Future<int> createLoan({

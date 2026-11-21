@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/format.dart';
 import '../../app/providers.dart';
 import '../../app/theme.dart';
 import '../../app/widgets.dart';
@@ -14,6 +15,9 @@ class DashboardPage extends ConsumerWidget {
     final t = Theme.of(context);
     final borrowers = ref.watch(borrowerCountProvider).value ?? 0;
     final groups = ref.watch(groupSummariesProvider).value?.length ?? 0;
+    final bals = ref.watch(balancesProvider).value?.values ?? const [];
+    final principal = bals.fold<int>(0, (s, b) => s + b.principal);
+    final interest = bals.fold<int>(0, (s, b) => s + b.interest);
     return Scaffold(
       body: CustomScrollView(slivers: [
         SliverAppBar.large(title: const Text('Lending')),
@@ -44,7 +48,7 @@ class DashboardPage extends ConsumerWidget {
                               fontWeight: FontWeight.w800)),
                       const SizedBox(height: 4),
                       Text(
-                          'Loans, collections and dues arrive in the next phases.',
+                          'Outstanding principal ${inr(principal, compact: true)}\nPending interest ${inr(interest, compact: true)}',
                           style: t.textTheme.bodySmall?.copyWith(
                               color: t.colorScheme.onPrimary
                                   .withValues(alpha: .85))),
@@ -60,6 +64,13 @@ class DashboardPage extends ConsumerWidget {
                       label: 'Groups',
                       value: groups,
                       onTap: () => context.go('/groups'))),
+              const SizedBox(width: 12),
+              Expanded(
+                  child: _StatCard(
+                      index: 3,
+                      icon: Icons.event_note_outlined,
+                      label: 'Due sheet',
+                      onTap: () => context.go('/due'))),
               const SizedBox(width: 12),
               Expanded(
                   child: _StatCard(

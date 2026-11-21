@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/format.dart';
 import '../../app/providers.dart';
 import '../../app/widgets.dart';
 import '../../data/repositories.dart';
@@ -195,16 +196,50 @@ class BorrowerDetailPage extends ConsumerWidget {
             info(Icons.home_outlined, 'Address', b.address),
             info(Icons.notes_outlined, 'Notes', b.notes),
             const SizedBox(height: 16),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text('Loans, ledger and statements appear here in the next phases.',
-                    style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant)),
-              ),
-            ),
+            _LoansSection(borrowerId: b.id, archived: archived),
           ]),
         );
       },
     );
+  }
+}
+
+class _LoansSection extends ConsumerWidget {
+  const _LoansSection({required this.borrowerId, required this.archived});
+  final int borrowerId;
+  final bool archived;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = Theme.of(context);
+    final loans = ref.watch(loansOfProvider(borrowerId)).value ?? const [];
+    final bals = ref.watch(balancesProvider).value ?? const {};
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Expanded(child: Text('Loans', style: t.textTheme.titleMedium)),
+        if (!archived)
+          FilledButton.tonalIcon(
+            onPressed: () => context.push('/borrowers/$borrowerId/loans/new'),
+            icon: const Icon(Icons.add),
+            label: const Text('New loan'),
+          ),
+      ]),
+      const SizedBox(height: 8),
+      if (loans.isEmpty)
+        Text('No loans yet.', style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+      for (final l in loans)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Card(
+            clipBehavior: Clip.antiAlias,
+            child: ListTile(
+              onTap: () => context.push('/loans/${l.id}'),
+              title: Text('Loan #${l.id}${l.status == LoanStatus.closed.index ? ' · closed' : ''}'),
+              subtitle: Text('Principal ${inr(bals[l.id]?.principal ?? 0)} · interest ${inr(bals[l.id]?.interest ?? 0)}'),
+              trailing: const Icon(Icons.chevron_right),
+            ),
+          ),
+        ),
+    ]);
   }
 }

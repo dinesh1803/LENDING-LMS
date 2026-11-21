@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/app_database.dart';
+import '../data/lending.dart';
 import '../data/repositories.dart';
 import '../data/tables.dart';
 
@@ -76,3 +77,47 @@ final activeGroupsProvider = StreamProvider<List<BorrowerGroup>>(
 
 final ungroupedCountProvider = StreamProvider<int>(
     (ref) => ref.watch(groupRepoProvider).watchUngroupedCount());
+
+final lendingProvider = Provider((ref) => LendingService(ref.watch(databaseProvider)));
+
+final balancesProvider = StreamProvider<Map<int, LoanBalance>>(
+    (ref) => ref.watch(lendingProvider).watchBalances());
+
+final loansOfProvider = StreamProvider.family<List<Loan>, int>(
+    (ref, borrowerId) => ref.watch(lendingProvider).watchLoansOf(borrowerId));
+
+final ledgerOfProvider = StreamProvider.family<List<LedgerEntry>, int>(
+    (ref, loanId) => ref.watch(lendingProvider).watchEntries(loanId));
+
+final collectionsOfProvider = StreamProvider.family<List<Collection>, int>(
+    (ref, loanId) => ref.watch(lendingProvider).watchCollectionsOf(loanId));
+
+/// Month being viewed on the due sheet, as (year, month).
+class DueMonthNotifier extends Notifier<(int, int)> {
+  @override
+  (int, int) build() {
+    final n = DateTime.now();
+    return (n.year, n.month);
+  }
+
+  void shift(int delta) {
+    final i = state.$1 * 12 + (state.$2 - 1) + delta;
+    state = (i ~/ 12, i % 12 + 1);
+  }
+}
+
+final dueMonthProvider = NotifierProvider<DueMonthNotifier, (int, int)>(DueMonthNotifier.new);
+
+/// Recomputed whenever the ledger changes.
+final dueSheetProvider = FutureProvider.autoDispose<List<DueRow>>((ref) async {
+  ref.watch(balancesProvider);
+  final (y, m) = ref.watch(dueMonthProvider);
+  final svc = ref.watch(lendingProvider);
+  return await svc.hasSnapshot(y, m) ? svc.snapshotRows(y, m) : svc.dueSheet(y, m);
+});
+
+final dueFrozenProvider = FutureProvider.autoDispose<bool>((ref) async {
+  ref.watch(balancesProvider);
+  final (y, m) = ref.watch(dueMonthProvider);
+  return ref.watch(lendingProvider).hasSnapshot(y, m);
+});
