@@ -133,6 +133,7 @@ class LendingService {
     Paise openingInterestPaise = 0,
     bool isOpeningBalance = false,
     String? notes,
+    int? batchId,
   }) async {
     if (dueDay < 1 || dueDay > 31) throw ValidationException('Due day must be 1 to 31');
     if (rateBp <= 0) throw ValidationException('Interest rate must be above 0');
@@ -162,11 +163,11 @@ class LendingService {
           loanId: loanId, effectiveFromDay: start, rateBp: rateBp, createdAt: DateTime.now()));
       if (principalPaise > 0) {
         await _post(loanId, TxType.openingPrincipal, principalPaise, start,
-            note: isOpeningBalance ? 'Opening principal' : 'Loan disbursed');
+            note: isOpeningBalance ? 'Opening principal' : 'Loan disbursed', batchId: batchId);
       }
       if (openingInterestPaise > 0) {
         await _post(loanId, TxType.openingInterest, openingInterestPaise, start,
-            note: 'Opening pending interest');
+            note: 'Opening pending interest', batchId: batchId);
       }
       await _audit('loan', loanId, 'create', {
         'borrowerId': borrowerId, 'principal': principalPaise, 'openingInterest': openingInterestPaise,

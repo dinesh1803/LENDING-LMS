@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'package:go_router/go_router.dart';
+
 import '../../app/providers.dart';
 import '../../app/widgets.dart';
 import '../../data/backup.dart';
@@ -107,6 +109,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             title: const Text('Restore from backup'),
             subtitle: const Text('Needs the backup file and its passphrase'),
             onTap: _busy ? null : _restore,
+          ),
+          ListTile(
+            leading: const Icon(Icons.table_view_outlined),
+            title: const Text('Import from Excel'),
+            subtitle: const Text('Bring in your notebook balances in one go'),
+            onTap: () => context.push('/import'),
           ),
           const Divider(),
           SwitchListTile(
