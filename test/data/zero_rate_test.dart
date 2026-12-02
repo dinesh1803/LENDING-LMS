@@ -6,6 +6,7 @@ import 'package:lms_app/core/finance/ledger.dart';
 import 'package:lms_app/data/app_database.dart';
 import 'package:lms_app/data/lending.dart';
 import 'package:lms_app/data/repositories.dart';
+import 'package:lms_app/data/reports.dart';
 import 'package:lms_app/data/tables.dart';
 
 void main() {
@@ -36,5 +37,15 @@ void main() {
       isEmpty,
     );
     expect(() => mk(-1), throwsA(isA<ValidationException>()));
+  });
+
+  test('CSV export neutralises formula cells', () {
+    final out = ReportExport.csv(ReportTable('t', ['Name', 'Amt'], [
+      ['=HYPERLINK("http://x")', '-500.00'],
+      ['+cmd', 'ok'],
+    ]));
+    expect(out, contains("\"'=HYPERLINK"));
+    expect(out, contains("'+cmd"));
+    expect(out, contains(',-500.00'));
   });
 }

@@ -825,8 +825,17 @@ class ReportExport {
 
   /// RFC 4180 style CSV (UTF-8).
   static String csv(ReportTable t) {
-    String q(String c) =>
-        c.contains(RegExp(r'[",\n]')) ? '"${c.replaceAll('"', '""')}"' : c;
+    String q(String raw) {
+      // Stop spreadsheet apps running a value as a formula (CSV injection).
+      // Plain negative numbers such as -500.00 are left alone.
+      final c = RegExp(r'^[=+\-@\t\r]').hasMatch(raw) &&
+              !RegExp(r'^-[\d.,₹]+$').hasMatch(raw)
+          ? "'$raw"
+          : raw;
+      return c.contains(RegExp(r'[",\n\r]'))
+          ? '"${c.replaceAll('"', '""')}"'
+          : c;
+    }
     return [
       t.headers,
       ...t.rows,
