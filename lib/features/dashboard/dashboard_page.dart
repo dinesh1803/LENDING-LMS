@@ -10,6 +10,7 @@ import '../../app/theme.dart';
 import '../../app/widgets.dart';
 import '../../data/auto_backup.dart';
 import 'dashboard_charts.dart';
+import 'due_sheet_card.dart';
 
 class DashboardPage extends ConsumerWidget {
   const DashboardPage({super.key});
@@ -119,6 +120,8 @@ class DashboardPage extends ConsumerWidget {
                       ),
                     ],
                   ),
+                  gap,
+                  const DueSheetCard(),
                   if (top.isNotEmpty) ...[
                     gap,
                     SectionHeader(

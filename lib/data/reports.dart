@@ -445,7 +445,7 @@ class MonthPoint {
 class WorksheetRow {
   const WorksheetRow({
     required this.name,
-    required this.phone,
+    required this.borrowerId,
     required this.totalGiven,
     required this.remaining,
     required this.interest,
@@ -453,8 +453,8 @@ class WorksheetRow {
     this.rateBp,
     this.carriedInterest,
   });
-  final String name, phone;
-  final int totalGiven, remaining, interest;
+  final String name;
+  final int borrowerId, totalGiven, remaining, interest;
   final DateTime? dueDate;
   final int? rateBp, carriedInterest;
 
@@ -478,9 +478,9 @@ class DueWorksheet {
       for (final w in list) {
         rows.add([
           '${++n}',
+          '${w.borrowerId}',
           group,
           w.name,
-          w.phone,
           w.dueDate == null ? '-' : fmtDate(w.dueDate!),
           inr(w.totalGiven),
           inr(w.remaining),
@@ -501,9 +501,9 @@ class DueWorksheet {
       title,
       [
         '#',
+        'Borrower ID',
         'Group',
         'Name',
-        'Phone',
         'Due date',
         'Total given',
         'Remaining principal',
@@ -516,7 +516,7 @@ class DueWorksheet {
         'Paid / Not paid',
       ],
       rows,
-      totals: ['', '', 'Total', '', '', inr(g), inr(r), '', inr(i), '', '', '', '', ''],
+      totals: ['', '', '', 'Total', '', inr(g), inr(r), '', inr(i), '', '', '', '', ''],
     );
   }
 }
@@ -527,12 +527,6 @@ extension WorksheetReport on ReportService {
     final due = await svc.hasSnapshot(y, m)
         ? await svc.snapshotRows(y, m)
         : await svc.dueSheet(y, m);
-    final mobiles = {
-      for (final b in await (_db.selectOnly(_db.borrowers)
-            ..addColumns([_db.borrowers.id, _db.borrowers.mobile]))
-          .get())
-        b.read(_db.borrowers.id)!: b.read(_db.borrowers.mobile),
-    };
     // One ledger pass: opening principal (0), principal adjustment (6) and
     // reversals (7), so reversed entries drop out.
     final ents = await (_db.select(
@@ -555,7 +549,7 @@ extension WorksheetReport on ReportService {
           .add(
             WorksheetRow(
               name: r.borrowerName,
-              phone: mobiles[r.borrowerId] ?? '',
+              borrowerId: r.borrowerId,
               totalGiven: given[r.loanId] ?? 0,
               remaining: r.outstandingPrincipal,
               interest: r.interestDue,
@@ -662,8 +656,8 @@ class ReportExport {
     );
     final widths = <int, pw.TableColumnWidth>{
       0: const pw.FixedColumnWidth(22),
-      1: const pw.FlexColumnWidth(2.8),
-      2: const pw.FlexColumnWidth(2.0),
+      1: const pw.FlexColumnWidth(1.5),
+      2: const pw.FlexColumnWidth(2.8),
       3: const pw.FlexColumnWidth(1.9),
       4: const pw.FlexColumnWidth(1.6),
       5: const pw.FlexColumnWidth(1.8),
@@ -673,12 +667,12 @@ class ReportExport {
       9: const pw.FlexColumnWidth(1.4),
       10: const pw.FlexColumnWidth(1.4),
       11: const pw.FlexColumnWidth(1.3),
-      12: const pw.FlexColumnWidth(2.4),
+      12: const pw.FlexColumnWidth(3.0),
     };
     const heads = [
       '#',
+      'Borrower ID',
       'Name',
-      'Phone',
       'Due date',
       'Total given',
       'Remaining principal',
@@ -718,8 +712,8 @@ class ReportExport {
           pw.TableRow(
             children: [
               cell('${++n}'),
+              cell('${r.borrowerId}'),
               cell(r.name),
-              cell(r.phone),
               cell(r.dueDate == null ? '-' : fmtDate(r.dueDate!)),
               cell(inr(r.totalGiven), right: true),
               cell(inr(r.remaining), right: true),
@@ -765,8 +759,8 @@ class ReportExport {
           decoration: const pw.BoxDecoration(color: PdfColors.grey200),
           children: [
             cell(''),
-            cell('Group total', b: true),
             cell(''),
+            cell('Group total', b: true),
             cell(''),
             cell(inr(gg), b: true, right: true),
             cell(inr(gr), b: true, right: true),

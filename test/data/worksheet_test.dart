@@ -36,7 +36,7 @@ void main() {
     expect(w.groups.keys, ['Village 1']);
     final r = w.groups['Village 1']!.single;
     expect(r.name, 'Ravi');
-    expect(r.phone, '9876543210');
+    expect(r.borrowerId, isPositive);
     expect(r.totalGiven, 5000000);
     expect(r.remaining, 5000000);
     expect(r.interest, greaterThan(0));
