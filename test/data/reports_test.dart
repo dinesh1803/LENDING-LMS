@@ -39,7 +39,7 @@ void main() {
     expect(bal0.interest - 100000, bal.interest);
 
     final out = await rs.outstanding();
-    expect(out.rows.single[5], inr(bal.total));
+    expect(out.rows.single[6], inr(bal.total));
     expect((await rs.byGroup()).rows.single[0], 'G1');
 
     final col = await rs.collections(DateTime.now().subtract(const Duration(days: 1)), DateTime.now());

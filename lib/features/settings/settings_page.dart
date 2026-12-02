@@ -1,7 +1,9 @@
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:local_auth/local_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -36,7 +38,46 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             _SecretDialog(title: title, label: label, confirm: confirm),
       );
 
+  /// Confirms a sensitive action with the current PIN OR a device unlock
+  /// (fingerprint / phone screen lock). True when no PIN is set. The device-unlock
+  /// fallback keeps a forgotten PIN recoverable: wrong PIN, lock-out or hard stop
+  /// all lead to the device prompt. Used for: turn PIN off, export a backup,
+  /// change the auto-backup, restore.
+  Future<bool> _confirmPin(String title) async {
+    try {
+      if (!await _pin.isSet) return true;
+      final cur = await _ask(
+        title,
+        'Current PIN (forgotten? type anything, then use device unlock)',
+      );
+      if (cur == null) return false;
+      if (await _pin.verify(cur)) return true;
+      if (mounted) {
+        showError(context, 'PIN not accepted. Use your fingerprint or screen lock.');
+      }
+      return await _deviceConfirm(title);
+    } on PlatformException {
+      if (mounted) showError(context, 'Secure storage unavailable. Try again.');
+      return false;
+    }
+  }
+
+  Future<bool> _deviceConfirm(String reason) async {
+    try {
+      final auth = LocalAuthentication();
+      if (!await auth.isDeviceSupported()) return false;
+      if (!await auth.authenticate(localizedReason: reason)) return false;
+      try {
+        await _pin.deviceUnlocked(); // best effort: clears the wrong-PIN counter
+      } catch (_) {}
+      return true;
+    } catch (_) {
+      return false; // local_auth 3 throws LocalAuthException on errors
+    }
+  }
+
   Future<void> _backup() async {
+    if (!await _confirmPin('Create backup')) return;
     final pass = await _ask(
       'Backup passphrase',
       'Passphrase (min 8 characters)',
@@ -58,6 +99,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   Future<void> _autoSetup() async {
+    if (!await _confirmPin('Change automatic backup')) return;
     final auto = AutoBackup();
     final isOn = await auto.enabled;
     if (!mounted) return;
@@ -119,14 +161,25 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   Future<void> _restore() async {
+    if (!await _confirmPin('Restore backup')) return;
     final pick = await FilePicker.pickFiles();
     final path = pick.isEmpty ? null : pick.first.path;
     if (path == null || !mounted) return;
+    // The picker's cache copy of the backup: delete it as soon as we are done.
+    Future<void> dropPicked() async {
+      try {
+        await File(path).delete();
+      } catch (_) {}
+    }
+
     final pass = await _ask(
       'Backup passphrase',
       'Passphrase used for this backup',
     );
-    if (pass == null) return;
+    if (pass == null) {
+      await dropPicked();
+      return;
+    }
     setState(() => _busy = true);
     try {
       final n = await BackupService(ref.read(databaseProvider))
@@ -151,6 +204,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     } catch (e) {
       if (mounted) showError(context, e);
     } finally {
+      await dropPicked();
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -166,69 +220,116 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         return;
       }
     } else {
+      if (!await _confirmPin('Turn off PIN')) return;
       await _pin.clear();
     }
     if (mounted) setState(() => _pinSet = on);
   }
 
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Settings')),
-    body: ListView(
-      padding: kPagePadding,
+  Widget _section(String title, List<Widget> children) => Padding(
+    padding: const EdgeInsets.only(bottom: 16),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (_busy) const LinearProgressIndicator(),
-        const SizedBox(height: 8),
-        const ListTile(
-          leading: Icon(Icons.warning_amber_rounded),
-          title: Text('Your data lives only on this phone'),
-          subtitle: Text(
-            'Uninstalling the app or clearing its data erases everything. Make a backup regularly and keep the file outside the phone (Drive, WhatsApp to yourself, email).',
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
+          child: Text(
+            title,
+            style: Theme.of(context).textTheme.titleSmall?.copyWith(
+              color: Theme.of(context).colorScheme.primary,
+              fontWeight: FontWeight.w700,
+            ),
           ),
         ),
-        ListTile(
-          leading: const Icon(Icons.cloud_upload_outlined),
-          title: const Text('Create encrypted backup'),
-          subtitle: const Text('Share it to Google Drive or anywhere'),
-          onTap: _busy ? null : _backup,
-        ),
-        FutureBuilder<String>(
-          future: _autoStatus(),
-          builder: (_, snap) => ListTile(
-            leading: const Icon(Icons.cloud_sync_outlined),
-            title: const Text('Automatic backup to Drive folder'),
-            subtitle: Text(snap.data ?? '...'),
-            trailing: snap.data?.startsWith('Off') == false
-                ? const Text('Turn off')
-                : null,
-            onTap: _busy ? null : _autoSetup,
-          ),
-        ),
-        ListTile(
-          leading: const Icon(Icons.restore),
-          title: const Text('Restore from backup'),
-          subtitle: const Text('Needs the backup file and its passphrase'),
-          onTap: _busy ? null : _restore,
-        ),
-        ListTile(
-          leading: const Icon(Icons.table_view_outlined),
-          title: const Text('Import from Excel'),
-          subtitle: const Text('Bring in your notebook balances in one go'),
-          onTap: () => context.push('/import'),
-        ),
-        const Divider(),
-        SwitchListTile(
-          secondary: const Icon(Icons.lock_outline),
-          title: const Text('PIN lock'),
-          subtitle: const Text(
-            'Asks after 30 seconds away. Forgot it? Use fingerprint or the phone\'s screen lock.',
-          ),
-          value: _pinSet,
-          onChanged: _togglePin,
+        Card(
+          clipBehavior: Clip.antiAlias,
+          child: Column(children: children),
         ),
       ],
     ),
   );
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Settings')),
+      body: ListView(
+        padding: kPagePadding,
+        children: [
+          if (_busy) const LinearProgressIndicator(),
+          const SizedBox(height: 8),
+          Card(
+            color: s.tertiaryContainer,
+            child: ListTile(
+              leading: Icon(Icons.info_outline, color: s.onTertiaryContainer),
+              title: Text(
+                'Your data lives only on this phone',
+                style: TextStyle(
+                  color: s.onTertiaryContainer,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              subtitle: Text(
+                'Uninstalling the app or clearing its data erases everything. Make a backup regularly and keep the file outside the phone (Drive, WhatsApp to yourself, email).',
+                style: TextStyle(color: s.onTertiaryContainer),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          _section('Backup', [
+            ListTile(
+              leading: const Icon(Icons.cloud_upload_outlined),
+              title: const Text('Create encrypted backup'),
+              subtitle: const Text('Share it to Google Drive or anywhere'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: _busy ? null : _backup,
+            ),
+            FutureBuilder<String>(
+              future: _autoStatus(),
+              builder: (_, snap) => ListTile(
+                leading: const Icon(Icons.cloud_sync_outlined),
+                title: const Text('Automatic backup to Drive folder'),
+                subtitle: Text(snap.data ?? '...'),
+                trailing: snap.data?.startsWith('Off') == false
+                    ? const Text('Turn off')
+                    : const Icon(Icons.chevron_right),
+                onTap: _busy ? null : _autoSetup,
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.restore),
+              title: const Text('Restore from backup'),
+              subtitle: const Text('Needs the backup file and its passphrase'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: _busy ? null : _restore,
+            ),
+          ]),
+          _section('Data', [
+            ListTile(
+              leading: const Icon(Icons.table_view_outlined),
+              title: const Text('Import from Excel'),
+              subtitle: const Text('Bring in your notebook balances in one go'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.push('/import'),
+            ),
+          ]),
+          _section('Security', [
+            SwitchListTile(
+              secondary: const Icon(Icons.lock_outline),
+              title: const Text('PIN lock'),
+              subtitle: const Text(
+                'Asks after 30 seconds away. Forgot it? Use fingerprint or the phone\'s screen lock.',
+              ),
+              value: _pinSet,
+              onChanged: _togglePin,
+            ),
+          ]),
+          const SizedBox(height: 8),
+        ],
+      ),
+    );
+  }
 }
 
 class _SecretDialog extends StatefulWidget {

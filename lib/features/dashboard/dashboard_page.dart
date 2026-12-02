@@ -2,6 +2,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/charts.dart';
+import '../../app/home_widgets.dart';
+import '../../app/format.dart';
 import '../../app/providers.dart';
 import '../../app/theme.dart';
 import '../../app/widgets.dart';
@@ -12,238 +15,277 @@ class DashboardPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final t = Theme.of(context);
-    final borrowers = ref.watch(borrowerCountProvider).value ?? 0;
-    final groups = ref.watch(groupSummariesProvider).value?.length ?? 0;
+    final bcAsync = ref.watch(borrowerCountProvider);
+    final borrowers = bcAsync.value ?? 0;
     final bals = ref.watch(balancesProvider).value?.values ?? const [];
     final principal = bals.fold<int>(0, (s, b) => s + b.principal);
     final interest = bals.fold<int>(0, (s, b) => s + b.interest);
-    final on = t.colorScheme.onPrimary;
-    final dueTotal = (ref.watch(dueSheetProvider).value ?? const []).fold<int>(
+    final series = ref.watch(profitSeriesProvider).value ?? const [];
+    final groupsOut = ref.watch(groupOutstandingProvider).value ?? const [];
+    final hsAsync = ref.watch(homeStatsProvider);
+    final hs = hsAsync.value;
+    final loading = hs == null && !hsAsync.hasError;
+    final dueAsync = ref.watch(dueSheetProvider);
+    final thisMonth = series.isEmpty ? null : series.last;
+    final dueTotal = (dueAsync.value ?? const []).fold<int>(
       0,
       (s, r) => s + r.totalDue,
     );
+    final isNew = bcAsync.hasValue && borrowers == 0;
+    const gap = SizedBox(height: 16);
+    final top = hs?.topBorrowers ?? const <(String, int)>[];
     return Scaffold(
-      body: CustomScrollView(
-        slivers: [
-          SliverAppBar.large(
-            title: const Text('Lending'),
-            actions: [
-              IconButton(
-                tooltip: 'Reports',
-                icon: const Icon(Icons.bar_chart_rounded),
-                onPressed: () => context.push('/reports'),
-              ),
-              IconButton(
-                tooltip: 'Settings and backup',
-                icon: const Icon(Icons.settings_outlined),
-                onPressed: () => context.push('/settings'),
-              ),
-            ],
-          ),
-          SliverPadding(
-            padding: kPagePadding,
-            sliver: SliverList.list(
-              children: [
-                const _BackupBanner(),
-                FadeSlideIn(
-                  child: Container(
-                    padding: const EdgeInsets.all(22),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(Tokens.radius + 4),
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [t.colorScheme.primary, t.colorScheme.tertiary],
-                      ),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Total outstanding',
-                          style: t.textTheme.labelLarge?.copyWith(color: on),
-                        ),
-                        const SizedBox(height: 6),
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: AnimatedMoney(
-                            principal + interest,
-                            style: t.textTheme.displaySmall?.copyWith(
-                              color: on,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _HeroFigure('Principal', principal, on),
-                            ),
-                            Container(
-                              width: 1,
-                              height: 36,
-                              color: on.withValues(alpha: .3),
-                            ),
-                            const SizedBox(width: 16),
-                            Expanded(
-                              child: _HeroFigure(
-                                'Pending interest',
-                                interest,
-                                on,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
+      body: RefreshIndicator(
+        onRefresh: () async {
+          ref.invalidate(homeStatsProvider);
+          ref.invalidate(profitSeriesProvider);
+          ref.invalidate(groupOutstandingProvider);
+          ref.invalidate(dueSheetProvider);
+          ref.invalidate(backupHealthProvider);
+          try {
+            await ref.read(homeStatsProvider.future);
+          } catch (_) {}
+        },
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            SliverAppBar.large(
+              title: const Text('Lending'),
+              actions: [
+                IconButton(
+                  tooltip: 'Reports',
+                  icon: const Icon(Icons.bar_chart_rounded),
+                  onPressed: () => context.push('/reports'),
+                ),
+                IconButton(
+                  tooltip: 'Settings and backup',
+                  icon: const Icon(Icons.settings_outlined),
+                  onPressed: () => context.push('/settings'),
+                ),
+              ],
+            ),
+            SliverPadding(
+              padding: kPagePadding,
+              sliver: SliverList.list(
+                children: [
+                  const _BackupBanner(),
+                  HeroPanel(
+                    greeting: _greeting(),
+                    dateText: fmtDate(DateTime.now()),
+                    outstanding: principal + interest,
+                    principal: principal,
+                    interest: interest,
+                    profitThisMonth: hs?.profitThisMonth ?? 0,
+                    profitYear: hs?.profitYear ?? 0,
+                    loading: loading,
                   ),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _StatCard(
-                        index: 1,
-                        icon: Icons.event_available_outlined,
-                        label: 'Due this month',
-                        money: dueTotal,
-                        onTap: () => context.go('/due'),
-                      ),
+                  gap,
+                  if (isNew) ...[
+                    OnboardingCard(
+                      onAddBorrower: () => context.push('/borrowers/new'),
+                      onImport: () => context.push('/import'),
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: _StatCard(
-                        index: 2,
-                        icon: Icons.people_outline,
-                        label: 'Active borrowers',
-                        value: borrowers,
-                        onTap: () => context.go('/borrowers'),
-                      ),
-                    ),
+                    gap,
                   ],
-                ),
-                const SizedBox(height: 20),
-                Text('Quick actions', style: t.textTheme.titleMedium),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _Action(
-                        index: 3,
+                  QuickActionsRow(
+                    actions: [
+                      QuickAction(
                         icon: Icons.person_add_alt_1_outlined,
                         label: 'Add borrower',
                         onTap: () => context.push('/borrowers/new'),
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: _Action(
-                        index: 4,
+                      QuickAction(
+                        icon: Icons.event_available_outlined,
+                        label: 'Collect',
+                        semanticLabel: 'Collect dues',
+                        onTap: () => context.go('/due'),
+                      ),
+                      QuickAction(
+                        icon: Icons.add_card_outlined,
+                        label: 'New loan',
+                        semanticLabel: 'New loan, choose a borrower',
+                        onTap: () => context.go('/borrowers'),
+                      ),
+                      QuickAction(
                         icon: Icons.folder_copy_outlined,
-                        label: groups == 1 ? '1 group' : '$groups groups',
+                        label: 'Groups',
                         onTap: () => context.go('/groups'),
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: _Action(
-                        index: 5,
+                      QuickAction(
                         icon: Icons.bar_chart_rounded,
                         label: 'Reports',
                         onTap: () => context.push('/reports'),
                       ),
+                    ],
+                  ),
+                  if (top.isNotEmpty) ...[
+                    gap,
+                    SectionHeader(
+                      'Top borrowers',
+                      action: 'See all',
+                      onAction: () => context.go('/borrowers'),
+                    ),
+                    const SizedBox(height: 8),
+                    ChartCard(
+                      index: 2,
+                      title: 'Largest outstanding',
+                      child: RankList(items: top),
                     ),
                   ],
-                ),
-                const SizedBox(height: 24),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _HeroFigure extends StatelessWidget {
-  const _HeroFigure(this.label, this.paise, this.color);
-  final String label;
-  final int paise;
-  final Color color;
-  @override
-  Widget build(BuildContext context) {
-    final t = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(left: 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: t.textTheme.labelMedium?.copyWith(
-              color: color.withValues(alpha: .8),
-            ),
-          ),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: AnimatedMoney(
-              paise,
-              compact: true,
-              style: t.textTheme.titleMedium?.copyWith(
-                color: color,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Action extends StatelessWidget {
-  const _Action({
-    required this.index,
-    required this.icon,
-    required this.label,
-    required this.onTap,
-  });
-  final int index;
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-  @override
-  Widget build(BuildContext context) {
-    final t = Theme.of(context);
-    return FadeSlideIn(
-      index: index,
-      child: Pressable(
-        child: Card(
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            child: SizedBox(
-              height: 92,
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(icon, color: t.colorScheme.primary),
-                  const SizedBox(height: 8),
-                  Text(
-                    label,
-                    textAlign: TextAlign.center,
-                    style: t.textTheme.labelLarge,
+                  gap,
+                  GridView.count(
+                    crossAxisCount: 2,
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    mainAxisSpacing: 12,
+                    crossAxisSpacing: 12,
+                    childAspectRatio: 1.05,
+                    children: [
+                      KpiTile(
+                        index: 3,
+                        label: 'Profit this month',
+                        paise: hs?.profitThisMonth ?? 0,
+                        loading: loading,
+                        icon: Icons.trending_up_rounded,
+                        color: chartPalette[0],
+                        deltaPercent:
+                            _delta(hs?.profitThisMonth, hs?.profitLastMonth),
+                        caption:
+                            'Last month ${inr(hs?.profitLastMonth ?? 0, compact: true)}',
+                        spark: hs?.yearMonthly,
+                        onTap: () => context.push('/reports'),
+                      ),
+                      KpiTile(
+                        index: 4,
+                        label: 'Profit this year',
+                        paise: hs?.profitYear ?? 0,
+                        loading: loading,
+                        icon: Icons.savings_outlined,
+                        color: chartPalette[1],
+                        deltaPercent: _delta(hs?.profitYear, hs?.profitLastYear),
+                        caption:
+                            'Last year ${inr(hs?.profitLastYear ?? 0, compact: true)}',
+                        onTap: () => context.push('/reports'),
+                      ),
+                      KpiTile(
+                        index: 5,
+                        label: 'Due this month',
+                        paise: dueTotal,
+                        loading: dueAsync.isLoading && !dueAsync.hasValue,
+                        icon: Icons.event_available_outlined,
+                        color: chartPalette[2],
+                        caption: 'Tap to collect',
+                        onTap: () => context.go('/due'),
+                      ),
+                      KpiTile(
+                        index: 6,
+                        label: 'Lent this month',
+                        paise: hs?.disbursedThisMonth ?? 0,
+                        loading: loading,
+                        icon: Icons.account_balance_wallet_outlined,
+                        color: chartPalette[4],
+                        caption:
+                            'Total lent ${inr(hs?.totalDisbursed ?? 0, compact: true)}',
+                        onTap: () => context.go('/borrowers'),
+                      ),
+                    ],
                   ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _StatCard(
+                          index: 7,
+                          icon: Icons.people_outline,
+                          label: 'Active borrowers',
+                          value: loading ? null : (hs?.activeBorrowers ?? borrowers),
+                          onTap: () => context.go('/borrowers'),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _StatCard(
+                          index: 8,
+                          icon: Icons.warning_amber_rounded,
+                          label: 'Overdue loans',
+                          value: loading ? null : (hs?.overdueLoans ?? 0),
+                          alert: (hs?.overdueLoans ?? 0) > 0,
+                          onTap: () => context.go('/due'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 24),
+                  const SectionHeader('Profit'),
+                  const SizedBox(height: 8),
+                  ChartCard(
+                    index: 9,
+                    title: 'Interest received by month',
+                    subtitle: 'Your cash profit, ${DateTime.now().year}',
+                    child: YearProfitChart(
+                      monthly: hs?.yearMonthly ?? const [],
+                      highlightMonth: DateTime.now().month,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  ChartCard(
+                    index: 10,
+                    title: 'Where the money is',
+                    subtitle: 'Principal vs interest still to collect',
+                    child: DonutChart(
+                      centerLabel: 'Outstanding',
+                      slices: [('Principal', principal), ('Interest', interest)],
+                    ),
+                  ),
+                  if (thisMonth != null && thisMonth.due > 0) ...[
+                    const SizedBox(height: 12),
+                    ChartCard(
+                      index: 11,
+                      title: '${thisMonth.label} collection',
+                      child: ProgressBarLabel(
+                        value: thisMonth.received / thisMonth.due,
+                        left: 'Received ${inr(thisMonth.received, compact: true)}',
+                        right: 'of ${inr(thisMonth.due, compact: true)}',
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  ChartCard(
+                    index: 12,
+                    title: 'Interest, last 6 months',
+                    subtitle: 'Earned on paper vs cash received',
+                    child: MonthlyBars(series),
+                  ),
+                  if (groupsOut.length > 1) ...[
+                    const SizedBox(height: 12),
+                    ChartCard(
+                      index: 13,
+                      title: 'Outstanding by group',
+                      child: DonutChart(
+                        centerLabel: '${groupsOut.length}\ngroups',
+                        slices: groupsOut,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 24),
                 ],
               ),
             ),
-          ),
+          ],
         ),
       ),
     );
   }
+}
+
+double? _delta(int? now, int? before) {
+  if (now == null || before == null || before <= 0) return null;
+  return (now - before) * 100 / before;
+}
+
+String _greeting() {
+  final h = DateTime.now().hour;
+  return h < 12 ? 'Good morning' : (h < 17 ? 'Good afternoon' : 'Good evening');
 }
 
 class _StatCard extends StatelessWidget {
@@ -252,14 +294,14 @@ class _StatCard extends StatelessWidget {
     required this.icon,
     required this.label,
     this.value,
-    this.money,
     this.onTap,
+    this.alert = false,
   });
+  final bool alert;
   final int index;
   final IconData icon;
   final String label;
   final int? value;
-  final int? money;
   final VoidCallback? onTap;
 
   @override
@@ -267,7 +309,11 @@ class _StatCard extends StatelessWidget {
     final t = Theme.of(context);
     return FadeSlideIn(
       index: index,
-      child: Card(
+      child: Semantics(
+       button: onTap != null,
+       label: value == null ? '$label, loading' : '$label $value',
+       excludeSemantics: true,
+       child: Card(
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
@@ -276,18 +322,20 @@ class _StatCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(icon, color: t.colorScheme.primary),
+                Icon(icon,
+                    color: alert ? t.colorScheme.error : t.colorScheme.primary),
                 const SizedBox(height: 10),
                 if (value != null)
-                  CountUpText(value!, style: t.textTheme.headlineSmall),
-                if (money != null)
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: AnimatedMoney(
-                      money!,
-                      compact: true,
-                      style: t.textTheme.headlineSmall,
+                  CountUpText(
+                    value!,
+                    style: t.textTheme.headlineSmall?.copyWith(
+                      color: alert ? t.colorScheme.error : null,
                     ),
+                  )
+                else
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 4),
+                    child: SkeletonBox(width: 40, height: 24),
                   ),
                 Text(
                   label,
@@ -300,6 +348,7 @@ class _StatCard extends StatelessWidget {
           ),
         ),
       ),
+     ),
     );
   }
 }

@@ -91,14 +91,17 @@ class AutoBackup {
       final d = DateTime.now();
       final name =
           'lms-backup-${d.year}-${_pad(d.month)}-${_pad(d.day)}.lmsbackup';
-      await SafStream().writeFileBytes(
-        folder,
-        name,
-        'application/octet-stream',
-        await file.readAsBytes(),
-        overwrite: true,
-      );
-      await file.delete();
+      try {
+        await SafStream().writeFileBytes(
+          folder,
+          name,
+          'application/octet-stream',
+          await file.readAsBytes(),
+          overwrite: true,
+        );
+      } finally {
+        if (await file.exists()) await file.delete(); // also when the write fails
+      }
       await _prune(folder);
       await _s.write(key: _kLast, value: d.toIso8601String());
       await _s.delete(key: _kErr);

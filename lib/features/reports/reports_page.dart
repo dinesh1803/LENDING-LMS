@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../app/charts.dart';
 import '../../app/providers.dart';
 import '../../app/widgets.dart';
 import '../../app/theme.dart';
@@ -125,56 +127,167 @@ class _ReportViewPageState extends ConsumerState<ReportViewPage> {
       });
   }
 
-  Future<void> _export(ReportTable t, bool pdf) async {
+  void _preset(DateTime start, DateTime end, String id) => setState(() {
+    _range = DateTimeRange(start: start, end: end);
+    _preset_ = id;
+    _load();
+  });
+
+  String _preset_ = 'month';
+
+  Widget _rangeChips() {
+    final n = DateTime.now();
+    final today = DateTime(n.year, n.month, n.day);
+    Widget chip(String id, String label, VoidCallback onTap) => Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: ChoiceChip(
+        label: Text(label),
+        selected: _preset_ == id,
+        onSelected: (_) => onTap(),
+      ),
+    );
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: kPagePadding.copyWith(top: 8, bottom: 0),
+      child: Row(
+        children: [
+          chip('month', 'This month', () => _preset(DateTime(n.year, n.month, 1), today, 'month')),
+          chip('last', 'Last month', () => _preset(DateTime(n.year, n.month - 1, 1), DateTime(n.year, n.month, 0), 'last')),
+          chip('30', 'Last 30 days', () => _preset(today.subtract(const Duration(days: 29)), today, '30')),
+          chip('fy', 'This year', () => _preset(DateTime(n.year, 1, 1), today, 'fy')),
+          chip('custom', 'Custom', () async {
+            await _pickRange();
+            if (mounted) setState(() => _preset_ = 'custom');
+          }),
+        ],
+      ),
+    );
+  }
+
+  Widget _exportBar(ReportTable t) => Padding(
+    padding: kPagePadding.copyWith(top: 8, bottom: 0),
+    child: Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      children: [
+        FilledButton.tonalIcon(
+          icon: const Icon(Icons.picture_as_pdf_outlined),
+          label: const Text('PDF'),
+          onPressed: () => _export(t, 'pdf'),
+        ),
+        FilledButton.tonalIcon(
+          icon: const Icon(Icons.table_chart_outlined),
+          label: const Text('Excel'),
+          onPressed: () => _export(t, 'xlsx'),
+        ),
+        FilledButton.tonalIcon(
+          icon: const Icon(Icons.description_outlined),
+          label: const Text('CSV'),
+          onPressed: () => _export(t, 'csv'),
+        ),
+      ],
+    ),
+  );
+
+  Future<void> _export(ReportTable t, String format) async {
     try {
       final base = t.title.replaceAll(RegExp(r'[^A-Za-z0-9]+'), '_');
-      if (pdf) {
-        await shareBytes(
-          await ReportExport.pdf(t),
-          '$base.pdf',
-          'application/pdf',
-        );
-      } else {
-        await shareBytes(
-          ReportExport.xlsx(t),
-          '$base.xlsx',
-          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        );
+      switch (format) {
+        case 'pdf':
+          await shareBytes(await ReportExport.pdf(t), '$base.pdf', 'application/pdf');
+        case 'csv':
+          await shareBytes(
+            [0xEF, 0xBB, 0xBF, ...utf8.encode(ReportExport.csv(t))],
+            '$base.csv',
+            'text/csv',
+          );
+        default:
+          await shareBytes(
+            ReportExport.xlsx(t),
+            '$base.xlsx',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          );
       }
     } catch (e) {
       if (mounted) showError(context, e);
     }
   }
 
+  /// Phone layout: one card per row instead of a wide scrolling table.
+  Widget _cards(ReportTable t) => Padding(
+    padding: kPagePadding.copyWith(top: 8),
+    child: Column(
+      children: [
+        for (final r in [...t.rows, if (t.totals != null) t.totals!])
+          Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    r.first,
+                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+                  ),
+                  for (var i = 1; i < r.length; i++)
+                    if (r[i].isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(t.headers[i]),
+                            Flexible(
+                              child: Text(
+                                r[i],
+                                textAlign: TextAlign.end,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  color: r[i].startsWith('Overdue')
+                                      ? Theme.of(context).colorScheme.error
+                                      : null,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+
+  Widget _table(ReportTable t) => SingleChildScrollView(
+    scrollDirection: Axis.horizontal,
+    child: DataTable(
+      columnSpacing: 16,
+      columns: [for (final h in t.headers) DataColumn(label: Text(h))],
+      rows: [
+        for (final r in t.rows)
+          DataRow(cells: [for (final c in r) DataCell(Text(c))]),
+        if (t.totals != null)
+          DataRow(
+            cells: [
+              for (final c in t.totals!)
+                DataCell(Text(c, style: const TextStyle(fontWeight: FontWeight.w700))),
+            ],
+          ),
+      ],
+    ),
+  );
+
   @override
   Widget build(BuildContext context) => FutureBuilder<ReportTable>(
     future: _future,
     builder: (context, snap) {
       final t = snap.data;
+      final narrow = MediaQuery.sizeOf(context).width < 600;
       return Scaffold(
-        appBar: AppBar(
-          title: Text(t?.title ?? 'Report'),
-          actions: [
-            if (widget.kind == 'collections')
-              IconButton(
-                tooltip: 'Date range',
-                icon: const Icon(Icons.date_range),
-                onPressed: _pickRange,
-              ),
-            if (t != null) ...[
-              IconButton(
-                tooltip: 'Share PDF',
-                icon: const Icon(Icons.picture_as_pdf_outlined),
-                onPressed: () => _export(t, true),
-              ),
-              IconButton(
-                tooltip: 'Share Excel',
-                icon: const Icon(Icons.table_chart_outlined),
-                onPressed: () => _export(t, false),
-              ),
-            ],
-          ],
-        ),
+        appBar: AppBar(title: Text(t?.title ?? 'Report')),
         body: AnimatedSwitcher(
           duration: Tokens.medium,
           child: snap.hasError
@@ -182,52 +295,52 @@ class _ReportViewPageState extends ConsumerState<ReportViewPage> {
               : t == null
               ? const Center(
                   key: ValueKey('load'),
-                  child: CircularProgressIndicator(),
-                )
-              : t.rows.isEmpty
-              ? const EmptyState(
-                  icon: Icons.inbox_outlined,
-                  title: 'Nothing to show',
-                  message: 'No records match this report.',
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      CircularProgressIndicator(),
+                      SizedBox(height: 12),
+                      Text('Preparing report...'),
+                    ],
+                  ),
                 )
               : ListView(
                   children: [
+                    if (widget.kind == 'collections') _rangeChips(),
+                    if (t.rows.isNotEmpty) _exportBar(t),
                     if (t.subtitle != null)
                       Padding(
                         padding: kPagePadding.copyWith(top: 8, bottom: 8),
                         child: Text(t.subtitle!),
                       ),
-                    FadeSlideIn(
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: DataTable(
-                          columns: [
-                            for (final h in t.headers)
-                              DataColumn(label: Text(h)),
-                          ],
-                          rows: [
-                            for (final r in t.rows)
-                              DataRow(
-                                cells: [for (final c in r) DataCell(Text(c))],
-                              ),
-                            if (t.totals != null)
-                              DataRow(
-                                cells: [
-                                  for (final c in t.totals!)
-                                    DataCell(
-                                      Text(
-                                        c,
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                          ],
-                        ),
+                    if (t.rows.isEmpty)
+                      const EmptyState(
+                        icon: Icons.inbox_outlined,
+                        title: 'Nothing to show',
+                        message: 'No records match this report.',
                       ),
-                    ),
+                    if (t.rows.isNotEmpty &&
+                        (widget.kind == 'profit' || widget.kind == 'groups'))
+                      Padding(
+                        padding: kPagePadding.copyWith(bottom: 12),
+                        child: widget.kind == 'profit'
+                            ? FutureBuilder<List<MonthPoint>>(
+                                future: ReportService(ref.read(databaseProvider)).profitSeries(),
+                                builder: (_, s) => ChartCard(
+                                  title: 'Last 12 months',
+                                  child: MonthlyBars(s.data ?? const []),
+                                ),
+                              )
+                            : FutureBuilder<List<(String, int)>>(
+                                future: ReportService(ref.read(databaseProvider)).groupOutstanding(),
+                                builder: (_, s) => ChartCard(
+                                  title: 'Outstanding by group',
+                                  child: DonutChart(slices: s.data ?? const []),
+                                ),
+                              ),
+                      ),
+                    if (t.rows.isNotEmpty)
+                      FadeSlideIn(child: narrow ? _cards(t) : _table(t)),
                   ],
                 ),
         ),

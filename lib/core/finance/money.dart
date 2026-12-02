@@ -24,6 +24,9 @@ RateBp percentToBp(String percent) {
     throw FormatException('Invalid percent (max 2 decimals)', percent);
   }
   final whole = int.parse(m.group(1)!);
+  if (m.group(1)!.length > 3) {
+    throw FormatException('Percent is too large', percent);
+  }
   final frac = (m.group(2) ?? '').padRight(2, '0');
   return whole * 100 + int.parse(frac);
 }
@@ -34,6 +37,10 @@ Paise rupeesToPaise(String rupees) {
   final m = RegExp(r'^(\d+)(?:\.(\d{1,2}))?$').firstMatch(cleaned);
   if (m == null) {
     throw FormatException('Invalid rupee amount', rupees);
+  }
+  // 11 rupee digits (< Rs 10,000 crore): keeps paise sums far below 2^63.
+  if (m.group(1)!.length > 11) {
+    throw FormatException('Amount is too large', rupees);
   }
   final frac = (m.group(2) ?? '').padRight(2, '0');
   return int.parse(m.group(1)!) * 100 + int.parse(frac);

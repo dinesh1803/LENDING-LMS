@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:drift/drift.dart';
 
@@ -352,6 +353,178 @@ class GroupRepository {
         ),
       );
       await _audit(archived ? 'archive' : 'restore', id, {});
+    });
+  }
+}
+
+/// Document list entry: everything except the bytes.
+class BorrowerDoc {
+  const BorrowerDoc(this.id, this.name, this.mime, this.size, this.createdAt);
+  final int id, size;
+  final String name;
+  final String? mime;
+  final DateTime createdAt;
+  bool get isImage => (mime ?? '').startsWith('image/');
+}
+
+/// Profile photo and documents of a borrower. Bytes live in the database, so
+/// backups carry them.
+class BorrowerFileRepository {
+  BorrowerFileRepository(this._db);
+  final AppDatabase _db;
+
+  static const maxDocBytes = 10 * 1024 * 1024;
+  static const maxPhotoBytes = 2 * 1024 * 1024;
+  static const maxDocsPerBorrower = 30;
+
+  Future<void> _audit(int id, String action, Map<String, Object?> d) => _db
+      .into(_db.auditLogs)
+      .insert(
+        AuditLogsCompanion.insert(
+          entity: 'borrower',
+          entityId: id,
+          action: action,
+          detail: Value(jsonEncode(d)),
+          at: DateTime.now(),
+        ),
+      );
+
+  Stream<Uint8List?> watchPhoto(int borrowerId) =>
+      (_db.select(_db.borrowerFiles)
+            ..where((f) => f.borrowerId.equals(borrowerId) & f.kind.equals(0))
+            ..limit(1))
+          .watch()
+          .map((r) => r.isEmpty ? null : r.first.data);
+
+  Future<void> setPhoto(int borrowerId, Uint8List bytes) async {
+    if (bytes.isEmpty) throw ValidationException('Empty image');
+    if (bytes.length > maxPhotoBytes) {
+      throw ValidationException('Photo is too large (max 2 MB)');
+    }
+    await _db.transaction(() async {
+      await (_db.delete(
+        _db.borrowerFiles,
+      )..where((f) => f.borrowerId.equals(borrowerId) & f.kind.equals(0))).go();
+      await _db
+          .into(_db.borrowerFiles)
+          .insert(
+            BorrowerFilesCompanion.insert(
+              borrowerId: borrowerId,
+              kind: 0,
+              name: 'photo',
+              mime: const Value('image/jpeg'),
+              data: bytes,
+              createdAt: DateTime.now(),
+            ),
+          );
+      await _audit(borrowerId, 'photo_set', {'bytes': bytes.length});
+    });
+  }
+
+  Future<void> removePhoto(int borrowerId) async {
+    await _db.transaction(() async {
+      await (_db.delete(
+        _db.borrowerFiles,
+      )..where((f) => f.borrowerId.equals(borrowerId) & f.kind.equals(0))).go();
+      await _audit(borrowerId, 'photo_removed', {});
+    });
+  }
+
+  Stream<List<BorrowerDoc>> watchDocs(int borrowerId) {
+    final f = _db.borrowerFiles;
+    final size = f.data.length;
+    final q = _db.selectOnly(f)
+      ..addColumns([f.id, f.name, f.mime, f.createdAt, size])
+      ..where(f.borrowerId.equals(borrowerId) & f.kind.equals(1))
+      ..orderBy([OrderingTerm.desc(f.createdAt), OrderingTerm.desc(f.id)]);
+    return q.watch().map(
+      (rows) => [
+        for (final r in rows)
+          BorrowerDoc(
+            r.read(f.id)!,
+            r.read(f.name)!,
+            r.read(f.mime),
+            r.read(size) ?? 0,
+            r.read(f.createdAt)!,
+          ),
+      ],
+    );
+  }
+
+  Future<int> addDoc(
+    int borrowerId, {
+    required String name,
+    String? mime,
+    required Uint8List bytes,
+  }) async {
+    final n = name.trim();
+    if (n.isEmpty) throw ValidationException('Document name is required');
+    if (n.length > 120) throw ValidationException('Name is too long');
+    if (bytes.isEmpty) throw ValidationException('The file is empty');
+    if (bytes.length > maxDocBytes) {
+      throw ValidationException('File is too large (max 10 MB)');
+    }
+    return _db.transaction(() async {
+      final count =
+          await (_db.selectOnly(_db.borrowerFiles)
+                ..addColumns([_db.borrowerFiles.id.count()])
+                ..where(
+                  _db.borrowerFiles.borrowerId.equals(borrowerId) &
+                      _db.borrowerFiles.kind.equals(1),
+                ))
+              .map((r) => r.read(_db.borrowerFiles.id.count()) ?? 0)
+              .getSingle();
+      if (count >= maxDocsPerBorrower) {
+        throw ValidationException(
+          'Up to $maxDocsPerBorrower documents per borrower',
+        );
+      }
+      final id = await _db
+          .into(_db.borrowerFiles)
+          .insert(
+            BorrowerFilesCompanion.insert(
+              borrowerId: borrowerId,
+              kind: 1,
+              name: n,
+              mime: Value(mime),
+              data: bytes,
+              createdAt: DateTime.now(),
+            ),
+          );
+      await _audit(borrowerId, 'doc_added', {
+        'name': n,
+        'bytes': bytes.length,
+      });
+      return id;
+    });
+  }
+
+  Future<Uint8List?> docBytes(int id) async {
+    final r =
+        await (_db.select(_db.borrowerFiles)
+              ..where((f) => f.id.equals(id) & f.kind.equals(1)))
+            .getSingleOrNull();
+    return r?.data;
+  }
+
+  Future<void> renameDoc(int id, String name) async {
+    final n = name.trim();
+    if (n.isEmpty) throw ValidationException('Document name is required');
+    if (n.length > 120) throw ValidationException('Name is too long');
+    await (_db.update(_db.borrowerFiles)
+          ..where((f) => f.id.equals(id) & f.kind.equals(1)))
+        .write(BorrowerFilesCompanion(name: Value(n)));
+  }
+
+  Future<void> deleteDoc(int id) async {
+    await _db.transaction(() async {
+      final r =
+          await (_db.select(_db.borrowerFiles)
+                ..where((f) => f.id.equals(id) & f.kind.equals(1)))
+              .getSingleOrNull();
+      if (r == null) return;
+      await (_db.delete(_db.borrowerFiles)..where((f) => f.id.equals(id))).go();
+      await _audit(r.borrowerId, 'doc_deleted', {'name': r.name});
     });
   }
 }

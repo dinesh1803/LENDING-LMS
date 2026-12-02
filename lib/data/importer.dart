@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:archive/archive.dart' show ZipDecoder;
 import 'package:drift/drift.dart';
 import 'package:excel/excel.dart';
 
@@ -81,9 +82,30 @@ class ImportService {
       d?.value == null ? '' : d!.value.toString().trim();
 
   /// Reads the first sheet of an .xlsx into text rows (header row included).
+  static const maxFileBytes = 5 * 1024 * 1024;
+  static const maxUnzippedBytes = 25 * 1024 * 1024;
+  static const maxRows = 20000;
+
   static List<List<String>> readXlsx(List<int> bytes) {
+    if (bytes.length > maxFileBytes) {
+      throw const FormatException('File is too large (limit 5 MB)');
+    }
+    // An .xlsx is a zip. Read only the zip directory (nothing is inflated yet)
+    // and refuse the file if its entries claim more than 25 MB once unpacked.
+    final entries = ZipDecoder().decodeBytes(bytes, verify: false).files;
+    var total = 0;
+    for (final f in entries) {
+      total += f.size;
+      if (total > maxUnzippedBytes) {
+        throw const FormatException('File expands too much (limit 25 MB unpacked)');
+      }
+    }
     final book = Excel.decodeBytes(bytes);
     final sheet = book.tables.values.first;
+    // A sanity cap for the preview screen only; the memory guards are above.
+    if (sheet.maxRows > maxRows) {
+      throw const FormatException('Too many rows (limit 20,000)');
+    }
     return [
       for (final r in sheet.rows) [for (final c in r) _cell(c)],
     ];
@@ -94,7 +116,7 @@ class ImportService {
     if (table.isEmpty) return [];
     final idx = {
       for (var i = 0; i < table.first.length; i++)
-        table.first[i].toLowerCase(): i,
+        table.first[i].trim().toLowerCase(): i,
     };
     int? col(String n) => idx[n.toLowerCase()];
     final need = ['Name', 'Principal', 'Rate %', 'Due Day'];
@@ -118,7 +140,7 @@ class ImportService {
     for (var i = 1; i < table.length; i++) {
       final r = table[i];
       if (r.every((c) => c.isEmpty)) continue;
-      final name = get(r, 'name');
+      final name = get(r, 'name').trim();
       String? err;
       Paise principal = 0, interest = 0;
       RateBp rate = 0;
@@ -143,13 +165,23 @@ class ImportService {
         asOf = d.isEmpty
             ? DateTime.utc(now.year, now.month, now.day)
             : _date(d);
-        if (asOf.isAfter(now))
+        if (asOf.isAfter(DateTime.utc(now.year, now.month, now.day)))
           throw const FormatException('Balance Date is in the future');
       } on FormatException catch (e) {
         err = e.message;
       }
-      final mobile = get(r, 'mobile').replaceAll(RegExp(r'\.0$'), '');
-      final group = get(r, 'group');
+      var mobile = get(r, 'mobile').trim().replaceAll(RegExp(r'\.0$'), '');
+      final group = get(r, 'group').trim();
+      mobile = mobile.replaceAll(RegExp(r'[\s\-+]'), '');
+      if (err == null) {
+        if (name.length > 100) {
+          err = 'Name is too long';
+        } else if (group.length > 50) {
+          err = 'Group is too long';
+        } else if (mobile.isNotEmpty && !RegExp(r'^\d{7,15}$').hasMatch(mobile)) {
+          err = 'Mobile must be 7 to 15 digits';
+        }
+      }
       out.add(
         ImportRow(
           line: i + 1,

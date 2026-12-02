@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'app/providers.dart';
 import 'app/router.dart';
 import 'app/theme.dart';
+import 'core/temp_files.dart';
 import 'data/auto_backup.dart';
 import 'data/db_open.dart';
 import 'data/lending.dart';
@@ -20,6 +21,7 @@ Future<void> main() async {
   } catch (e) {
     debugPrint('accrual failed: $e');
   }
+  sweepSensitiveTemp(coldStart: true); // fire and forget; nothing waits on a picked file yet
   Reminders.reschedule(db);
   AutoBackup().runIfDue(db); // fire and forget, errors are recorded
   AppLifecycleListener(
@@ -27,6 +29,7 @@ Future<void> main() async {
       AutoBackup().runIfDue(db);
       Reminders.reschedule(db);
     },
+    onResume: () => sweepSensitiveTemp(), // a backgrounded app is rarely restarted; picker cache untouched
   );
   runApp(
     ProviderScope(

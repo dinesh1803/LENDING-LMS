@@ -31,6 +31,7 @@ class BackupCodec {
   static const _magic = [0x4C, 0x4D, 0x53, 0x42, 0x31]; // LMSB1
   static const iterations = 200000;
   static final _aes = AesGcm.with256bits();
+  static final hexKeyPattern = RegExp(r'^[0-9a-f]{64}$');
 
   static Future<SecretKey> _derive(String pass, List<int> salt, int iters) =>
       Pbkdf2(
@@ -89,10 +90,11 @@ class BackupCodec {
         secretKey: key,
         aad: _magic,
       );
-      return (
-        hexKey: ascii.decode(plain.sublist(0, 64)),
-        db: Uint8List.fromList(plain.sublist(64)),
-      );
+      final hexKey = String.fromCharCodes(plain.sublist(0, 64));
+      if (!hexKeyPattern.hasMatch(hexKey)) {
+        throw BackupException('The backup is damaged (bad key block)');
+      }
+      return (hexKey: hexKey, db: Uint8List.fromList(plain.sublist(64)));
     } on SecretBoxAuthenticationError {
       throw BackupException('Wrong passphrase, or the file is damaged');
     }
@@ -146,10 +148,15 @@ class BackupService {
   /// Decrypts, verifies the database opens and has the expected tables, then
   /// stages it. The swap happens on the next app start ([applyPendingRestore]),
   /// because the live database cannot be replaced while it is open.
+  static const swappingFlag = 'lms_restore_swapping';
+
   Future<int> stageRestore(String passphrase, File backup) async {
     final r = await BackupCodec.decrypt(passphrase, await backup.readAsBytes());
     final dir = await getApplicationSupportDirectory();
     final staged = File(p.join(dir.path, 'lms.db.restore'));
+    // Nothing from an earlier attempt may outlive the file it belonged to.
+    await _storage.delete(key: pendingKeyName);
+    await _storage.delete(key: swappingFlag);
     await staged.writeAsBytes(r.db, flush: true);
     try {
       final check = AppDatabase(encryptedExecutor(staged, r.hexKey));
@@ -168,30 +175,50 @@ class BackupService {
     }
   }
 
-  /// Call before opening the database. Keeps the previous database as
-  /// `lms.db.before-restore` rather than deleting it.
+  /// Call before opening the database. Keeps the previous database and its
+  /// WAL/SHM as `lms.db.before-restore*`. Re-runnable after a crash at any step.
   static Future<bool> applyPendingRestore(
     Directory dir,
     FlutterSecureStorage storage, {
     String keyName = 'lms_db_key_v1',
   }) async {
-    final staged = File(p.join(dir.path, 'lms.db.restore'));
     final pendingKey = await storage.read(key: pendingKeyName);
-    if (!await staged.exists() || pendingKey == null) return false;
+    if (pendingKey == null || !BackupCodec.hexKeyPattern.hasMatch(pendingKey)) {
+      return false;
+    }
+    final staged = File(p.join(dir.path, 'lms.db.restore'));
+    final swapping = await storage.read(key: swappingFlag) != null;
+    final hasStaged = await staged.exists();
+    if (!hasStaged && !swapping) return false; // stale key: never touch the live key
     final live = File(p.join(dir.path, 'lms.db'));
-    if (await live.exists()) {
-      await live.rename(p.join(dir.path, 'lms.db.before-restore'));
+    final safe = p.join(dir.path, 'lms.db.before-restore');
+    if (hasStaged) {
+      await storage.write(key: swappingFlag, value: '1');
+      if (await live.exists()) {
+        // First pass only: the live DB is still in place, so any safety-copy WAL/SHM
+        // belongs to an OLDER restore and goes. On a re-run after a crash the live
+        // DB is already moved, this block is skipped, and the moved WAL is kept.
+        for (final ext in ['-wal', '-shm']) {
+          final f = File('$safe$ext');
+          if (await f.exists()) await f.delete();
+        }
+        final oldKey = await storage.read(key: keyName);
+        if (oldKey != null) {
+          await storage.write(key: '$keyName.before-restore', value: oldKey);
+        }
+        await live.rename(safe);
+      }
+      // Runs on every pass: moves whatever WAL/SHM the old DB still has.
+      for (final ext in ['-wal', '-shm']) {
+        final f = File('${live.path}$ext');
+        if (await f.exists()) await f.rename('$safe$ext');
+      }
+      await staged.rename(live.path);
     }
-    for (final ext in ['-wal', '-shm']) {
-      final f = File('${live.path}$ext');
-      if (await f.exists()) await f.delete();
-    }
-    final oldKey = await storage.read(key: keyName);
-    if (oldKey != null)
-      await storage.write(key: '$keyName.before-restore', value: oldKey);
-    await staged.rename(live.path);
+    // Reached without a staged file only after a crash past the rename.
     await storage.write(key: keyName, value: pendingKey);
     await storage.delete(key: pendingKeyName);
+    await storage.delete(key: swappingFlag);
     return true;
   }
 }

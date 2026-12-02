@@ -4818,6 +4818,460 @@ class AppSettingsCompanion extends UpdateCompanion<AppSetting> {
   }
 }
 
+class $BorrowerFilesTable extends BorrowerFiles
+    with TableInfo<$BorrowerFilesTable, BorrowerFile> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $BorrowerFilesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _borrowerIdMeta = const VerificationMeta(
+    'borrowerId',
+  );
+  @override
+  late final GeneratedColumn<int> borrowerId = GeneratedColumn<int>(
+    'borrower_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES borrowers (id)',
+    ),
+  );
+  static const VerificationMeta _kindMeta = const VerificationMeta('kind');
+  @override
+  late final GeneratedColumn<int> kind = GeneratedColumn<int>(
+    'kind',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    additionalChecks: GeneratedColumn.checkTextLength(
+      minTextLength: 1,
+      maxTextLength: 120,
+    ),
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _mimeMeta = const VerificationMeta('mime');
+  @override
+  late final GeneratedColumn<String> mime = GeneratedColumn<String>(
+    'mime',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _dataMeta = const VerificationMeta('data');
+  @override
+  late final GeneratedColumn<Uint8List> data = GeneratedColumn<Uint8List>(
+    'data',
+    aliasedName,
+    false,
+    type: DriftSqlType.blob,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    borrowerId,
+    kind,
+    name,
+    mime,
+    data,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'borrower_files';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<BorrowerFile> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('borrower_id')) {
+      context.handle(
+        _borrowerIdMeta,
+        borrowerId.isAcceptableOrUnknown(data['borrower_id']!, _borrowerIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_borrowerIdMeta);
+    }
+    if (data.containsKey('kind')) {
+      context.handle(
+        _kindMeta,
+        kind.isAcceptableOrUnknown(data['kind']!, _kindMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_kindMeta);
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('mime')) {
+      context.handle(
+        _mimeMeta,
+        mime.isAcceptableOrUnknown(data['mime']!, _mimeMeta),
+      );
+    }
+    if (data.containsKey('data')) {
+      context.handle(
+        _dataMeta,
+        this.data.isAcceptableOrUnknown(data['data']!, _dataMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_dataMeta);
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  BorrowerFile map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return BorrowerFile(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      borrowerId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}borrower_id'],
+      )!,
+      kind: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}kind'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      mime: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}mime'],
+      ),
+      data: attachedDatabase.typeMapping.read(
+        DriftSqlType.blob,
+        data['${effectivePrefix}data'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $BorrowerFilesTable createAlias(String alias) {
+    return $BorrowerFilesTable(attachedDatabase, alias);
+  }
+}
+
+class BorrowerFile extends DataClass implements Insertable<BorrowerFile> {
+  final int id;
+  final int borrowerId;
+  final int kind;
+  final String name;
+  final String? mime;
+  final Uint8List data;
+  final DateTime createdAt;
+  const BorrowerFile({
+    required this.id,
+    required this.borrowerId,
+    required this.kind,
+    required this.name,
+    this.mime,
+    required this.data,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['borrower_id'] = Variable<int>(borrowerId);
+    map['kind'] = Variable<int>(kind);
+    map['name'] = Variable<String>(name);
+    if (!nullToAbsent || mime != null) {
+      map['mime'] = Variable<String>(mime);
+    }
+    map['data'] = Variable<Uint8List>(data);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  BorrowerFilesCompanion toCompanion(bool nullToAbsent) {
+    return BorrowerFilesCompanion(
+      id: Value(id),
+      borrowerId: Value(borrowerId),
+      kind: Value(kind),
+      name: Value(name),
+      mime: mime == null && nullToAbsent ? const Value.absent() : Value(mime),
+      data: Value(data),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory BorrowerFile.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return BorrowerFile(
+      id: serializer.fromJson<int>(json['id']),
+      borrowerId: serializer.fromJson<int>(json['borrowerId']),
+      kind: serializer.fromJson<int>(json['kind']),
+      name: serializer.fromJson<String>(json['name']),
+      mime: serializer.fromJson<String?>(json['mime']),
+      data: serializer.fromJson<Uint8List>(json['data']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'borrowerId': serializer.toJson<int>(borrowerId),
+      'kind': serializer.toJson<int>(kind),
+      'name': serializer.toJson<String>(name),
+      'mime': serializer.toJson<String?>(mime),
+      'data': serializer.toJson<Uint8List>(data),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  BorrowerFile copyWith({
+    int? id,
+    int? borrowerId,
+    int? kind,
+    String? name,
+    Value<String?> mime = const Value.absent(),
+    Uint8List? data,
+    DateTime? createdAt,
+  }) => BorrowerFile(
+    id: id ?? this.id,
+    borrowerId: borrowerId ?? this.borrowerId,
+    kind: kind ?? this.kind,
+    name: name ?? this.name,
+    mime: mime.present ? mime.value : this.mime,
+    data: data ?? this.data,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  BorrowerFile copyWithCompanion(BorrowerFilesCompanion data) {
+    return BorrowerFile(
+      id: data.id.present ? data.id.value : this.id,
+      borrowerId: data.borrowerId.present
+          ? data.borrowerId.value
+          : this.borrowerId,
+      kind: data.kind.present ? data.kind.value : this.kind,
+      name: data.name.present ? data.name.value : this.name,
+      mime: data.mime.present ? data.mime.value : this.mime,
+      data: data.data.present ? data.data.value : this.data,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('BorrowerFile(')
+          ..write('id: $id, ')
+          ..write('borrowerId: $borrowerId, ')
+          ..write('kind: $kind, ')
+          ..write('name: $name, ')
+          ..write('mime: $mime, ')
+          ..write('data: $data, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    borrowerId,
+    kind,
+    name,
+    mime,
+    $driftBlobEquality.hash(data),
+    createdAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is BorrowerFile &&
+          other.id == this.id &&
+          other.borrowerId == this.borrowerId &&
+          other.kind == this.kind &&
+          other.name == this.name &&
+          other.mime == this.mime &&
+          $driftBlobEquality.equals(other.data, this.data) &&
+          other.createdAt == this.createdAt);
+}
+
+class BorrowerFilesCompanion extends UpdateCompanion<BorrowerFile> {
+  final Value<int> id;
+  final Value<int> borrowerId;
+  final Value<int> kind;
+  final Value<String> name;
+  final Value<String?> mime;
+  final Value<Uint8List> data;
+  final Value<DateTime> createdAt;
+  const BorrowerFilesCompanion({
+    this.id = const Value.absent(),
+    this.borrowerId = const Value.absent(),
+    this.kind = const Value.absent(),
+    this.name = const Value.absent(),
+    this.mime = const Value.absent(),
+    this.data = const Value.absent(),
+    this.createdAt = const Value.absent(),
+  });
+  BorrowerFilesCompanion.insert({
+    this.id = const Value.absent(),
+    required int borrowerId,
+    required int kind,
+    required String name,
+    this.mime = const Value.absent(),
+    required Uint8List data,
+    required DateTime createdAt,
+  }) : borrowerId = Value(borrowerId),
+       kind = Value(kind),
+       name = Value(name),
+       data = Value(data),
+       createdAt = Value(createdAt);
+  static Insertable<BorrowerFile> custom({
+    Expression<int>? id,
+    Expression<int>? borrowerId,
+    Expression<int>? kind,
+    Expression<String>? name,
+    Expression<String>? mime,
+    Expression<Uint8List>? data,
+    Expression<DateTime>? createdAt,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (borrowerId != null) 'borrower_id': borrowerId,
+      if (kind != null) 'kind': kind,
+      if (name != null) 'name': name,
+      if (mime != null) 'mime': mime,
+      if (data != null) 'data': data,
+      if (createdAt != null) 'created_at': createdAt,
+    });
+  }
+
+  BorrowerFilesCompanion copyWith({
+    Value<int>? id,
+    Value<int>? borrowerId,
+    Value<int>? kind,
+    Value<String>? name,
+    Value<String?>? mime,
+    Value<Uint8List>? data,
+    Value<DateTime>? createdAt,
+  }) {
+    return BorrowerFilesCompanion(
+      id: id ?? this.id,
+      borrowerId: borrowerId ?? this.borrowerId,
+      kind: kind ?? this.kind,
+      name: name ?? this.name,
+      mime: mime ?? this.mime,
+      data: data ?? this.data,
+      createdAt: createdAt ?? this.createdAt,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (borrowerId.present) {
+      map['borrower_id'] = Variable<int>(borrowerId.value);
+    }
+    if (kind.present) {
+      map['kind'] = Variable<int>(kind.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (mime.present) {
+      map['mime'] = Variable<String>(mime.value);
+    }
+    if (data.present) {
+      map['data'] = Variable<Uint8List>(data.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('BorrowerFilesCompanion(')
+          ..write('id: $id, ')
+          ..write('borrowerId: $borrowerId, ')
+          ..write('kind: $kind, ')
+          ..write('name: $name, ')
+          ..write('mime: $mime, ')
+          ..write('data: $data, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -4830,6 +5284,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $CollectionsTable collections = $CollectionsTable(this);
   late final $DueSnapshotsTable dueSnapshots = $DueSnapshotsTable(this);
   late final $AppSettingsTable appSettings = $AppSettingsTable(this);
+  late final $BorrowerFilesTable borrowerFiles = $BorrowerFilesTable(this);
   late final Index idxBorrowersName = Index(
     'idx_borrowers_name',
     'CREATE INDEX idx_borrowers_name ON borrowers (name)',
@@ -4878,6 +5333,10 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     'idx_snap_month',
     'CREATE INDEX idx_snap_month ON due_snapshots (month)',
   );
+  late final Index idxBfilesBorrower = Index(
+    'idx_bfiles_borrower',
+    'CREATE INDEX idx_bfiles_borrower ON borrower_files (borrower_id, kind)',
+  );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -4892,6 +5351,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     collections,
     dueSnapshots,
     appSettings,
+    borrowerFiles,
     idxBorrowersName,
     idxBorrowersMobile,
     idxBorrowersGroup,
@@ -4904,6 +5364,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     idxCollectionsLoan,
     idxCollectionsDay,
     idxSnapMonth,
+    idxBfilesBorrower,
   ];
 }
 
@@ -5314,6 +5775,24 @@ final class $$BorrowersTableReferences
       manager.$state.copyWith(prefetchedData: cache),
     );
   }
+
+  static MultiTypedResultKey<$BorrowerFilesTable, List<BorrowerFile>>
+  _borrowerFilesRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.borrowerFiles,
+    aliasName: 'borrowers__id__borrower_files__borrower_id',
+  );
+
+  $$BorrowerFilesTableProcessedTableManager get borrowerFilesRefs {
+    final manager = $$BorrowerFilesTableTableManager(
+      $_db,
+      $_db.borrowerFiles,
+    ).filter((f) => f.borrowerId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_borrowerFilesRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
 }
 
 class $$BorrowersTableFilterComposer
@@ -5440,6 +5919,31 @@ class $$BorrowersTableFilterComposer
           }) => $$CollectionsTableFilterComposer(
             $db: $db,
             $table: $db.collections,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> borrowerFilesRefs(
+    Expression<bool> Function($$BorrowerFilesTableFilterComposer f) f,
+  ) {
+    final $$BorrowerFilesTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.borrowerFiles,
+      getReferencedColumn: (t) => t.borrowerId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$BorrowerFilesTableFilterComposer(
+            $db: $db,
+            $table: $db.borrowerFiles,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -5646,6 +6150,31 @@ class $$BorrowersTableAnnotationComposer
     );
     return f(composer);
   }
+
+  Expression<T> borrowerFilesRefs<T extends Object>(
+    Expression<T> Function($$BorrowerFilesTableAnnotationComposer a) f,
+  ) {
+    final $$BorrowerFilesTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.borrowerFiles,
+      getReferencedColumn: (t) => t.borrowerId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$BorrowerFilesTableAnnotationComposer(
+            $db: $db,
+            $table: $db.borrowerFiles,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 }
 
 class $$BorrowersTableTableManager
@@ -5665,6 +6194,7 @@ class $$BorrowersTableTableManager
             bool groupId,
             bool loansRefs,
             bool collectionsRefs,
+            bool borrowerFilesRefs,
           })
         > {
   $$BorrowersTableTableManager(_$AppDatabase db, $BorrowersTable table)
@@ -5739,12 +6269,18 @@ class $$BorrowersTableTableManager
               )
               .toList(),
           prefetchHooksCallback:
-              ({groupId = false, loansRefs = false, collectionsRefs = false}) {
+              ({
+                groupId = false,
+                loansRefs = false,
+                collectionsRefs = false,
+                borrowerFilesRefs = false,
+              }) {
                 return PrefetchHooks(
                   db: db,
                   explicitlyWatchedTables: [
                     if (loansRefs) db.loans,
                     if (collectionsRefs) db.collections,
+                    if (borrowerFilesRefs) db.borrowerFiles,
                   ],
                   addJoins:
                       <
@@ -5818,6 +6354,26 @@ class $$BorrowersTableTableManager
                           referencedColumn: 'borrower_id',
                           typedResults: items,
                         ),
+                      if (borrowerFilesRefs)
+                        await $_getPrefetchedDataByColumns<
+                          Borrower,
+                          $BorrowersTable,
+                          BorrowerFile,
+                          $BorrowerFilesTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$BorrowersTableReferences
+                              ._borrowerFilesRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$BorrowersTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).borrowerFilesRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'borrower_id',
+                          typedResults: items,
+                        ),
                     ];
                   },
                 );
@@ -5842,6 +6398,7 @@ typedef $$BorrowersTableProcessedTableManager =
         bool groupId,
         bool loansRefs,
         bool collectionsRefs,
+        bool borrowerFilesRefs,
       })
     >;
 typedef $$AuditLogsTableCreateCompanionBuilder = AuditLogsCompanion Function({
@@ -8629,6 +9186,357 @@ typedef $$AppSettingsTableProcessedTableManager =
       AppSetting,
       PrefetchHooks Function()
     >;
+typedef $$BorrowerFilesTableCreateCompanionBuilder =
+    BorrowerFilesCompanion Function({
+      Value<int> id,
+      required int borrowerId,
+      required int kind,
+      required String name,
+      Value<String?> mime,
+      required Uint8List data,
+      required DateTime createdAt,
+    });
+typedef $$BorrowerFilesTableUpdateCompanionBuilder =
+    BorrowerFilesCompanion Function({
+      Value<int> id,
+      Value<int> borrowerId,
+      Value<int> kind,
+      Value<String> name,
+      Value<String?> mime,
+      Value<Uint8List> data,
+      Value<DateTime> createdAt,
+    });
+
+final class $$BorrowerFilesTableReferences
+    extends BaseReferences<_$AppDatabase, $BorrowerFilesTable, BorrowerFile> {
+  $$BorrowerFilesTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static $BorrowersTable _borrowerIdTable(_$AppDatabase db) =>
+      db.borrowers.createAlias('borrower_files__borrower_id__borrowers__id');
+
+  $$BorrowersTableProcessedTableManager get borrowerId {
+    final $_column = $_itemColumn<int>('borrower_id')!;
+
+    final manager = $$BorrowersTableTableManager(
+      $_db,
+      $_db.borrowers,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_borrowerIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$BorrowerFilesTableFilterComposer
+    extends Composer<_$AppDatabase, $BorrowerFilesTable> {
+  $$BorrowerFilesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get mime => $composableBuilder(
+    column: $table.mime,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<Uint8List> get data => $composableBuilder(
+    column: $table.data,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$BorrowersTableFilterComposer get borrowerId {
+    final $$BorrowersTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.borrowerId,
+      referencedTable: $db.borrowers,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$BorrowersTableFilterComposer(
+            $db: $db,
+            $table: $db.borrowers,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$BorrowerFilesTableOrderingComposer
+    extends Composer<_$AppDatabase, $BorrowerFilesTable> {
+  $$BorrowerFilesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get mime => $composableBuilder(
+    column: $table.mime,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<Uint8List> get data => $composableBuilder(
+    column: $table.data,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$BorrowersTableOrderingComposer get borrowerId {
+    final $$BorrowersTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.borrowerId,
+      referencedTable: $db.borrowers,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$BorrowersTableOrderingComposer(
+            $db: $db,
+            $table: $db.borrowers,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$BorrowerFilesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $BorrowerFilesTable> {
+  $$BorrowerFilesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<int> get kind =>
+      $composableBuilder(column: $table.kind, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get mime =>
+      $composableBuilder(column: $table.mime, builder: (column) => column);
+
+  GeneratedColumn<Uint8List> get data =>
+      $composableBuilder(column: $table.data, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  $$BorrowersTableAnnotationComposer get borrowerId {
+    final $$BorrowersTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.borrowerId,
+      referencedTable: $db.borrowers,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$BorrowersTableAnnotationComposer(
+            $db: $db,
+            $table: $db.borrowers,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$BorrowerFilesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $BorrowerFilesTable,
+          BorrowerFile,
+          $$BorrowerFilesTableFilterComposer,
+          $$BorrowerFilesTableOrderingComposer,
+          $$BorrowerFilesTableAnnotationComposer,
+          $$BorrowerFilesTableCreateCompanionBuilder,
+          $$BorrowerFilesTableUpdateCompanionBuilder,
+          (BorrowerFile, $$BorrowerFilesTableReferences),
+          BorrowerFile,
+          PrefetchHooks Function({bool borrowerId})
+        > {
+  $$BorrowerFilesTableTableManager(_$AppDatabase db, $BorrowerFilesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$BorrowerFilesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$BorrowerFilesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$BorrowerFilesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<int> borrowerId = const Value.absent(),
+                Value<int> kind = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<String?> mime = const Value.absent(),
+                Value<Uint8List> data = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+              }) => BorrowerFilesCompanion(
+                id: id,
+                borrowerId: borrowerId,
+                kind: kind,
+                name: name,
+                mime: mime,
+                data: data,
+                createdAt: createdAt,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required int borrowerId,
+                required int kind,
+                required String name,
+                Value<String?> mime = const Value.absent(),
+                required Uint8List data,
+                required DateTime createdAt,
+              }) => BorrowerFilesCompanion.insert(
+                id: id,
+                borrowerId: borrowerId,
+                kind: kind,
+                name: name,
+                mime: mime,
+                data: data,
+                createdAt: createdAt,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$BorrowerFilesTable, BorrowerFile>(table),
+                  $$BorrowerFilesTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({borrowerId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (borrowerId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.borrowerId,
+                        referencedTable: $$BorrowerFilesTableReferences
+                            ._borrowerIdTable(db),
+                        referencedColumn: $$BorrowerFilesTableReferences
+                            ._borrowerIdTable(db)
+                            .id,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$BorrowerFilesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $BorrowerFilesTable,
+      BorrowerFile,
+      $$BorrowerFilesTableFilterComposer,
+      $$BorrowerFilesTableOrderingComposer,
+      $$BorrowerFilesTableAnnotationComposer,
+      $$BorrowerFilesTableCreateCompanionBuilder,
+      $$BorrowerFilesTableUpdateCompanionBuilder,
+      (BorrowerFile, $$BorrowerFilesTableReferences),
+      BorrowerFile,
+      PrefetchHooks Function({bool borrowerId})
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -8651,4 +9559,6 @@ class $AppDatabaseManager {
       $$DueSnapshotsTableTableManager(_db, _db.dueSnapshots);
   $$AppSettingsTableTableManager get appSettings =>
       $$AppSettingsTableTableManager(_db, _db.appSettings);
+  $$BorrowerFilesTableTableManager get borrowerFiles =>
+      $$BorrowerFilesTableTableManager(_db, _db.borrowerFiles);
 }

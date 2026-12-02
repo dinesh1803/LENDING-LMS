@@ -15,6 +15,7 @@ part 'app_database.g.dart';
     Collections,
     DueSnapshots,
     AppSettings,
+    BorrowerFiles,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -22,7 +23,7 @@ class AppDatabase extends _$AppDatabase {
 
   /// Bump together with a step in [onUpgrade]. Every step must be additive and
   /// is covered by test/data/migration_test.dart.
-  static const currentVersion = 2;
+  static const currentVersion = 3;
 
   @override
   int get schemaVersion => currentVersion;
@@ -72,6 +73,14 @@ class AppDatabase extends _$AppDatabase {
         for (final s in guardStatements) {
           await customStatement(s);
         }
+      }
+      if (from < 3) {
+        await m.createTable(borrowerFiles);
+        await m.create(
+          allSchemaEntities.whereType<Index>().firstWhere(
+            (i) => i.entityName == 'idx_bfiles_borrower',
+          ),
+        );
       }
     },
     beforeOpen: (details) async {

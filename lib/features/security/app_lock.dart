@@ -1,4 +1,4 @@
-import 'package:flutter/services.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:local_auth/local_auth.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -58,7 +58,7 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
     if (!_checked) return const ColoredBox(color: Colors.black);
     return Stack(
       children: [
-        widget.child,
+        ExcludeSemantics(excluding: _locked, child: widget.child),
         if (_locked)
           Positioned.fill(
             child: LockScreen(
@@ -101,23 +101,52 @@ class _LockScreenState extends State<LockScreen> {
     try {
       if (!await _auth.isDeviceSupported()) return;
       final ok = await _auth.authenticate(localizedReason: 'Unlock Lending');
-      if (ok) widget.onUnlock();
-    } on PlatformException catch (_) {
+      if (!ok) return;
+      // Unlock FIRST. Resetting the counter is best effort: if secure storage
+      // is the thing that is broken, device unlock must still get the owner in.
+      widget.onUnlock();
+      try {
+        await widget.store.deviceUnlocked();
+      } catch (_) {}
+    } catch (_) {
+      // local_auth 3 throws LocalAuthException, which is not a PlatformException
       if (!auto && mounted) setState(() => _err = 'Device unlock unavailable');
     }
   }
 
+  bool _busy = false; // one submit at a time
+
   Future<void> _submit() async {
-    if (await widget.store.verify(_c.text)) {
-      widget.onUnlock();
-    } else {
-      final n = await widget.store.failures;
-      _c.clear();
-      if (mounted)
-        setState(
-          () => _err =
-              'Wrong PIN${n >= 3 ? ' ($n tries). Use device unlock below.' : ''}',
-        );
+    if (_busy) return;
+    _busy = true;
+    try {
+      if (await widget.store.hardStopped) {
+        _c.clear();
+        if (mounted) {
+          setState(() => _err = 'Too many wrong tries. Use device unlock below.');
+        }
+        return;
+      }
+      if (await widget.store.verify(_c.text)) {
+        widget.onUnlock();
+      } else {
+        final n = await widget.store.failures;
+        final wait = await widget.store.lockRemaining;
+        _c.clear();
+        if (mounted) {
+          setState(
+            () => _err = wait > Duration.zero
+                ? 'Too many wrong tries. Wait ${wait.inSeconds + 1} s, or use device unlock below.'
+                : 'Wrong PIN${n >= 3 ? ' ($n tries). Use device unlock below.' : ''}',
+          );
+        }
+      }
+    } on PlatformException {
+      if (mounted) {
+        setState(() => _err = 'Secure storage unavailable. Try again, or use device unlock.');
+      }
+    } finally {
+      _busy = false;
     }
   }
 

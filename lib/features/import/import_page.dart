@@ -22,6 +22,7 @@ class _ImportPageState extends ConsumerState<ImportPage> {
   ImportResult? _result;
   bool _busy = false;
   bool _rolledBack = false;
+  bool _onlyIssues = false;
 
   ImportService get _svc => ImportService(ref.read(databaseProvider));
 
@@ -51,6 +52,7 @@ class _ImportPageState extends ConsumerState<ImportPage> {
           _preview = p;
           _result = null;
           _rolledBack = false;
+          _onlyIssues = false;
         });
     } catch (e) {
       if (mounted) showError(context, 'Could not read that file: $e');
@@ -137,6 +139,8 @@ class _ImportPageState extends ConsumerState<ImportPage> {
         children: [
           if (_busy) const LinearProgressIndicator(),
           const SizedBox(height: 8),
+          _steps(p, r),
+          const SizedBox(height: 8),
           const ListTile(
             leading: Icon(Icons.info_outline),
             title: Text('One row per borrower loan'),
@@ -165,6 +169,40 @@ class _ImportPageState extends ConsumerState<ImportPage> {
           if (p != null) ..._previewWidgets(p),
         ],
       ),
+    );
+  }
+
+  Widget _steps(ImportPreview? p, ImportResult? r) {
+    final cur = r != null ? 3 : (p != null ? 2 : 0);
+    const labels = ['Template', 'Choose file', 'Review', 'Done'];
+    final t = Theme.of(context);
+    return Row(
+      children: [
+        for (var i = 0; i < labels.length; i++) ...[
+          if (i > 0)
+            Expanded(
+              child: Divider(
+                color: i <= cur ? t.colorScheme.primary : t.colorScheme.outlineVariant,
+              ),
+            ),
+          Column(
+            children: [
+              CircleAvatar(
+                radius: 13,
+                backgroundColor:
+                    i <= cur ? t.colorScheme.primary : t.colorScheme.surfaceContainerHighest,
+                foregroundColor:
+                    i <= cur ? t.colorScheme.onPrimary : t.colorScheme.onSurfaceVariant,
+                child: i < cur
+                    ? const Icon(Icons.check, size: 15)
+                    : Text('${i + 1}', style: const TextStyle(fontSize: 12)),
+              ),
+              const SizedBox(height: 4),
+              Text(labels[i], style: t.textTheme.labelSmall),
+            ],
+          ),
+        ],
+      ],
     );
   }
 
@@ -214,13 +252,32 @@ class _ImportPageState extends ConsumerState<ImportPage> {
         ),
       ),
     ),
-    const SizedBox(height: 8),
+    if (p.errors > 0)
+      Card(
+        color: Theme.of(context).colorScheme.errorContainer,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Text(
+            '${p.errors} row${p.errors == 1 ? '' : 's'} have errors and will be skipped. '
+            'Fix them in the sheet and choose the file again, or import the rest.',
+            style: TextStyle(color: Theme.of(context).colorScheme.onErrorContainer),
+          ),
+        ),
+      ),
+    if (p.errors > 0 || p.duplicates > 0)
+      SwitchListTile(
+        dense: true,
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Show only rows needing attention'),
+        value: _onlyIssues,
+        onChanged: (v) => setState(() => _onlyIssues = v),
+      ),
     FilledButton(
       onPressed: _busy || p.good.isEmpty ? null : _commit,
       child: Text('Import ${p.good.length} rows'),
     ),
     const SizedBox(height: 8),
-    for (final row in p.rows)
+    for (final row in p.rows.where((r) => !_onlyIssues || !r.ok))
       ListTile(
         dense: true,
         leading: Icon(

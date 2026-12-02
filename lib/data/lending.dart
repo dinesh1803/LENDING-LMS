@@ -30,8 +30,17 @@ class DueRow {
     required this.interestDue,
     required this.principalDue,
     required this.outstandingPrincipal,
+    this.carriedInterest,
+    this.rateBp,
   });
   final int loanId, borrowerId, dueDay;
+
+  /// Interest from earlier periods that is still unpaid (null for frozen
+  /// snapshots, which only store the total).
+  final Paise? carriedInterest;
+
+  /// Monthly rate in basis points on the due date (null for snapshots).
+  final int? rateBp;
   final String borrowerName;
   final int? groupId;
   final String? groupName;
@@ -503,7 +512,49 @@ class LendingService {
         'principal': principalPaise,
         'day': _fmt(day),
       });
+      // Fully paid off: close the loan automatically (a reversal reopens it).
+      if (loan.status == LoanStatus.active.index &&
+          b.principal - principalPaise == 0 &&
+          b.interest - interestPaise == 0) {
+        await _db.update(_db.loans).replace(
+          loan.copyWith(
+            status: LoanStatus.closed.index,
+            closedDay: Value(todayNum()),
+          ),
+        );
+        await _audit('loan', loanId, 'close', {'auto': true});
+      }
       return cid;
+    });
+  }
+
+  /// Settles everything owed today in one collection and closes the loan.
+  /// Returns the amount settled (principal + interest) in paise.
+  Future<int> foreclose(
+    int loanId, {
+    String paymentMode = 'Cash',
+    String? note,
+  }) async {
+    return _db.transaction(() async {
+      final loan = await _loan(loanId);
+      if (loan.status != LoanStatus.active.index) {
+        throw ValidationException('Loan is already closed');
+      }
+      await _accrueLoan(loan, todayNum());
+      final b = await balanceOf(loanId);
+      if (b.principal + b.interest > 0) {
+        await collect(
+          loanId: loanId,
+          date: DateTime.now(),
+          interestPaise: b.interest,
+          principalPaise: b.principal,
+          paymentMode: paymentMode,
+          note: note ?? 'Foreclosure',
+        );
+      } else {
+        await closeLoan(loanId);
+      }
+      return b.principal + b.interest;
     });
   }
 
@@ -565,6 +616,9 @@ class LendingService {
       throw ValidationException('Adjustment cannot be zero');
     await _db.transaction(() async {
       final loan = await _loan(loanId);
+      if (loan.status != LoanStatus.active.index) {
+        throw ValidationException('Cannot adjust a closed loan');
+      }
       final b = await balanceOf(loanId);
       if ((isInterest ? b.interest : b.principal) + signedPaise < 0) {
         throw ValidationException('Adjustment would make the balance negative');
@@ -628,11 +682,28 @@ class LendingService {
       var principalDue = 0;
       if (loan.repaymentMode != RepaymentMode.flexible.index &&
           loan.monthlyPrincipalPaise != null) {
-        principalDue = scheduledPrincipalDue(
+        final monthStart = dayNum(DateTime.utc(year, month, 1));
+        var before = 0; // principal at month end, before this month's repayments
+        var paid = 0; // principal repaid inside the month
+        for (final e in _liveEntries(await entriesOf(loan.id))) {
+          final t = TxType.values[e.type];
+          if (t == TxType.openingPrincipal || t == TxType.principalAdjustment) {
+            if (e.effectiveDay <= monthEnd) before += e.amountPaise;
+          } else if (t == TxType.principalRepayment) {
+            if (e.effectiveDay < monthStart) {
+              before -= e.amountPaise;
+            } else if (e.effectiveDay <= monthEnd) {
+              paid += e.amountPaise;
+            }
+          }
+        }
+        final instalment = scheduledPrincipalDue(
           monthlyPaise: loan.monthlyPrincipalPaise!,
           carriedOverPaise: 0,
-          outstandingPrincipal: b.principal,
+          outstandingPrincipal: before < 0 ? 0 : before,
         );
+        principalDue = instalment > paid ? instalment - paid : 0;
+        if (principalDue > b.principal) principalDue = b.principal;
       }
       final interestDue = b.interest + upcoming;
       if (interestDue == 0 && principalDue == 0) continue;
@@ -648,6 +719,8 @@ class LendingService {
           interestDue: interestDue,
           principalDue: principalDue,
           outstandingPrincipal: b.principal,
+          carriedInterest: b.interest,
+          rateBp: rateOn(await _rates(loan.id), due),
         ),
       );
     }

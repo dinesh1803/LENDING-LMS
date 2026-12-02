@@ -6,10 +6,69 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/format.dart';
 import '../../app/providers.dart';
+import '../../app/borrower_avatar.dart';
 import '../../app/widgets.dart';
+import 'borrower_files.dart';
 import '../../data/app_database.dart' show Borrower;
+
 import '../../data/repositories.dart';
 import '../../data/tables.dart';
+
+/// Per-borrower aggregate of active loans, derived from loans + balances.
+class BorrowerLoanInfo {
+  const BorrowerLoanInfo({
+    this.principal = 0,
+    this.interest = 0,
+    this.loans = 0,
+    this.dueDay,
+  });
+  final int principal, interest, loans;
+  final int? dueDay; // earliest due day among active loans
+  int get outstanding => principal + interest;
+
+  static int _clamp(int y, int m, int d) {
+    final last = DateTime(y, m + 1, 0).day;
+    return d > last ? last : d;
+  }
+
+  /// Interest is pending and this month's due day has already passed.
+  bool overdueOn(DateTime now) =>
+      interest > 0 && dueDay != null && _clamp(now.year, now.month, dueDay!) < now.day;
+
+  DateTime? nextDue(DateTime now) {
+    if (dueDay == null) return null;
+    var d = DateTime(now.year, now.month, _clamp(now.year, now.month, dueDay!));
+    if (d.isBefore(DateTime(now.year, now.month, now.day))) {
+      d = DateTime(now.year, now.month + 1, _clamp(now.year, now.month + 1, dueDay!));
+    }
+    return d;
+  }
+}
+
+/// borrowerId -> aggregate of that borrower's active loans.
+final borrowerLoanInfoProvider =
+    StreamProvider<Map<int, BorrowerLoanInfo>>((ref) async* {
+  final db = ref.watch(databaseProvider);
+  final bals = ref.watch(balancesProvider).value ?? const {};
+  await for (final loans in (db.select(db.loans)
+        ..where((l) => l.status.equals(LoanStatus.active.index)))
+      .watch()) {
+    final m = <int, BorrowerLoanInfo>{};
+    for (final l in loans) {
+      final o = m[l.borrowerId] ?? const BorrowerLoanInfo();
+      final b = bals[l.id];
+      m[l.borrowerId] = BorrowerLoanInfo(
+        principal: o.principal + (b?.principal ?? 0),
+        interest: o.interest + (b?.interest ?? 0),
+        loans: o.loans + 1,
+        dueDay: o.dueDay == null || l.dueDay < o.dueDay! ? l.dueDay : o.dueDay,
+      );
+    }
+    yield m;
+  }
+});
+
+enum _Quick { all, overdue, withDues }
 
 class BorrowerListPage extends ConsumerStatefulWidget {
   const BorrowerListPage({super.key});
@@ -19,6 +78,8 @@ class BorrowerListPage extends ConsumerStatefulWidget {
 
 class _State extends ConsumerState<BorrowerListPage> {
   final _scroll = ScrollController();
+  final _search = TextEditingController();
+  _Quick _quick = _Quick.all;
 
   @override
   void initState() {
@@ -35,6 +96,7 @@ class _State extends ConsumerState<BorrowerListPage> {
   @override
   void dispose() {
     _scroll.dispose();
+    _search.dispose();
     super.dispose();
   }
 
@@ -45,6 +107,15 @@ class _State extends ConsumerState<BorrowerListPage> {
     final rows = ref.watch(borrowersProvider);
     final groups = ref.watch(activeGroupsProvider).value ?? const [];
     final archived = filter.status == BorrowerStatus.archived;
+    final infos = ref.watch(borrowerLoanInfoProvider).value ?? const {};
+    final now = DateTime.now();
+    List<BorrowerRow> visible(List<BorrowerRow> l) => switch (_quick) {
+      _Quick.all => l,
+      _Quick.overdue =>
+        l.where((r) => infos[r.borrower.id]?.overdueOn(now) ?? false).toList(),
+      _Quick.withDues =>
+        l.where((r) => (infos[r.borrower.id]?.outstanding ?? 0) > 0).toList(),
+    };
 
     return Scaffold(
       appBar: AppBar(
@@ -70,9 +141,21 @@ class _State extends ConsumerState<BorrowerListPage> {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
             child: TextField(
-              decoration: const InputDecoration(
+              controller: _search,
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
                 hintText: 'Search name, mobile or B-0001',
-                prefixIcon: Icon(Icons.search),
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: filter.query.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: 'Clear search',
+                        icon: const Icon(Icons.close),
+                        onPressed: () {
+                          _search.clear();
+                          notifier.setQuery('');
+                        },
+                      ),
               ),
               onChanged: notifier.setQuery,
             ),
@@ -83,6 +166,13 @@ class _State extends ConsumerState<BorrowerListPage> {
               scrollDirection: Axis.horizontal,
               padding: kPagePadding,
               children: [
+                _chip('Overdue', _quick == _Quick.overdue, () => setState(() =>
+                    _quick = _quick == _Quick.overdue ? _Quick.all : _Quick.overdue),
+                    icon: Icons.warning_amber_rounded),
+                _chip('With dues', _quick == _Quick.withDues, () => setState(() =>
+                    _quick = _quick == _Quick.withDues ? _Quick.all : _Quick.withDues),
+                    icon: Icons.currency_rupee),
+                const SizedBox(width: 4),
                 _chip(
                   'All',
                   filter.group.kind == 0,
@@ -106,27 +196,64 @@ class _State extends ConsumerState<BorrowerListPage> {
             child: rows.when(
               loading: () => const Center(child: CircularProgressIndicator()),
               error: (e, _) => Center(child: Text('$e')),
-              data: (list) => list.isEmpty
-                  ? EmptyState(
-                      icon: Icons.people_outline,
-                      title: filter.query.isEmpty
-                          ? 'No borrowers yet'
-                          : 'No matches',
-                      message: filter.query.isEmpty
-                          ? 'Add your first borrower to get started.'
-                          : 'Try a different name, mobile or ID.',
-                    )
-                  : ListView.separated(
-                      controller: _scroll,
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-                      itemCount: list.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 10),
-                      itemBuilder: (_, i) => FadeSlideIn(
-                        key: ValueKey(list[i].borrower.id),
-                        index: i,
-                        child: _BorrowerTile(row: list[i]),
-                      ),
-                    ),
+              data: (all) {
+                final list = visible(all);
+                final more = all.length >= filter.limit;
+                if (_quick != _Quick.all && more && list.length < 12) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted) notifier.loadMore();
+                  });
+                }
+                if (list.isEmpty && !(_quick != _Quick.all && more)) {
+                  final searching = filter.query.isNotEmpty || _quick != _Quick.all;
+                  return EmptyState(
+                    icon: searching ? Icons.search_off : Icons.people_outline,
+                    title: searching ? 'No matches' : 'No borrowers yet',
+                    message: searching
+                        ? 'Try a different name, mobile or ID, or clear the filters.'
+                        : 'Add your first borrower to get started.',
+                    action: searching
+                        ? OutlinedButton(
+                            onPressed: () {
+                              _search.clear();
+                              notifier.setQuery('');
+                              setState(() => _quick = _Quick.all);
+                            },
+                            child: const Text('Clear filters'),
+                          )
+                        : FilledButton.icon(
+                            onPressed: () => context.push('/borrowers/new'),
+                            icon: const Icon(Icons.person_add),
+                            label: const Text('Add borrower'),
+                          ),
+                  );
+                }
+                return ListView.separated(
+                  controller: _scroll,
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+                  itemCount: list.length + (more ? 1 : 0),
+                  separatorBuilder: (_, _) => const SizedBox(height: 10),
+                  itemBuilder: (_, i) => i >= list.length
+                      ? const Padding(
+                          padding: EdgeInsets.all(12),
+                          child: Center(
+                            child: SizedBox(
+                              width: 22,
+                              height: 22,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                          ),
+                        )
+                      : FadeSlideIn(
+                          key: ValueKey(list[i].borrower.id),
+                          index: i,
+                          child: _BorrowerTile(
+                            row: list[i],
+                            info: infos[list[i].borrower.id],
+                          ),
+                        ),
+                );
+              },
             ),
           ),
         ],
@@ -134,9 +261,12 @@ class _State extends ConsumerState<BorrowerListPage> {
     );
   }
 
-  Widget _chip(String label, bool selected, VoidCallback onTap) => Padding(
+  Widget _chip(String label, bool selected, VoidCallback onTap,
+          {IconData? icon}) =>
+      Padding(
     padding: const EdgeInsets.only(right: 8),
     child: ChoiceChip(
+      avatar: icon == null ? null : Icon(icon, size: 16),
       label: Text(label),
       selected: selected,
       onSelected: (_) => onTap(),
@@ -145,15 +275,23 @@ class _State extends ConsumerState<BorrowerListPage> {
 }
 
 class _BorrowerTile extends StatelessWidget {
-  const _BorrowerTile({required this.row});
+  const _BorrowerTile({required this.row, this.info});
   final BorrowerRow row;
+  final BorrowerLoanInfo? info;
 
   @override
   Widget build(BuildContext context) {
     final b = row.borrower;
     final t = Theme.of(context);
-    return OpenContainer(
-      transitionDuration: const Duration(milliseconds: 320),
+    final now = DateTime.now();
+    final overdue = info?.overdueOn(now) ?? false;
+    final out = info?.outstanding ?? 0;
+    final next = info?.nextDue(now);
+    final accent = overdue ? t.colorScheme.error : t.colorScheme.outlineVariant;
+    final tile = OpenContainer(
+      transitionDuration: reduceMotion(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 320),
       closedElevation: 0,
       openElevation: 0,
       closedColor: t.colorScheme.surfaceContainerLow,
@@ -162,15 +300,18 @@ class _BorrowerTile extends StatelessWidget {
       closedShape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(20),
         side: BorderSide(
-          color: t.colorScheme.outlineVariant.withValues(alpha: .5),
+          color: accent.withValues(alpha: overdue ? .8 : .5),
+          width: overdue ? 1.5 : 1,
         ),
       ),
       closedBuilder: (_, open) => ListTile(
         onTap: open,
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-        leading: Avatar(name: b.name),
+        leading: BorrowerAvatar(borrowerId: b.id, name: b.name),
         title: Text(
           b.name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: const TextStyle(fontWeight: FontWeight.w600),
         ),
         subtitle: Text(
@@ -179,10 +320,76 @@ class _BorrowerTile extends StatelessWidget {
             if (row.groupName != null) row.groupName!,
             if (b.mobile != null) b.mobile!,
           ].join(' · '),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
         ),
-        trailing: const Icon(Icons.chevron_right),
+        trailing: out == 0 && next == null
+            ? const Icon(Icons.chevron_right)
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (out > 0)
+                    Text(
+                      inr(out, compact: true),
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  if (next != null)
+                    Container(
+                      margin: const EdgeInsets.only(top: 3),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: overdue
+                            ? t.colorScheme.errorContainer
+                            : t.colorScheme.secondaryContainer,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        overdue ? 'Overdue' : 'Due ${next.day}/${next.month}',
+                        style: t.textTheme.labelSmall?.copyWith(
+                          color: overdue
+                              ? t.colorScheme.onErrorContainer
+                              : t.colorScheme.onSecondaryContainer,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
       ),
       openBuilder: (_, _) => BorrowerDetailPage(borrowerId: b.id),
+    );
+    final mobile = b.mobile;
+    if (mobile == null || mobile.trim().isEmpty) return tile;
+    Widget bg(Color c, IconData i, Alignment a) => Container(
+      decoration: BoxDecoration(
+        color: c.withValues(alpha: .15),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      alignment: a,
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      child: Icon(i, color: c),
+    );
+    return Dismissible(
+      key: ValueKey('swipe-${b.id}'),
+      background: bg(t.colorScheme.primary, Icons.call, Alignment.centerLeft),
+      secondaryBackground:
+          bg(const Color(0xFF25A244), Icons.chat, Alignment.centerRight),
+      confirmDismiss: (dir) async {
+        final num = mobile.replaceAll(RegExp(r'[^0-9+]'), '');
+        if (dir == DismissDirection.startToEnd) {
+          await launchUrl(Uri.parse('tel:$num'));
+        } else {
+          var n = num.replaceAll('+', '');
+          if (n.length == 10) n = '91$n';
+          final ok = await launchUrl(Uri.parse('https://wa.me/$n'),
+              mode: LaunchMode.externalApplication);
+          if (!ok && context.mounted) showError(context, 'Could not open WhatsApp');
+        }
+        return false;
+      },
+      child: tile,
     );
   }
 }
@@ -244,7 +451,7 @@ class BorrowerDetailPage extends ConsumerWidget {
             padding: kPagePadding,
             children: [
               const SizedBox(height: 12),
-              Center(child: Avatar(name: b.name, radius: 44)),
+              Center(child: BorrowerPhoto(borrowerId: b.id, name: b.name)),
               const SizedBox(height: 12),
               Center(child: Text(b.name, style: t.textTheme.headlineSmall)),
               if (archived)
@@ -286,6 +493,9 @@ class BorrowerDetailPage extends ConsumerWidget {
               info(Icons.notes_outlined, 'Notes', b.notes),
               const SizedBox(height: 16),
               _LoansSection(borrowerId: b.id, archived: archived),
+              const SizedBox(height: 16),
+              DocumentsSection(borrowerId: b.id),
+              const SizedBox(height: 24),
             ],
           ),
         );

@@ -149,3 +149,22 @@ class AppSettings extends Table {
   @override
   Set<Column> get primaryKey => {key};
 }
+
+// ---------------------------------------------------------------------------
+// Schema v3: borrower photo and documents. Stored in the database (not as loose
+// files) so the encrypted backup and restore carry them, and so they are
+// encrypted at rest with the rest of the data. Kept out of `borrowers` so the
+// wide borrower queries never load image bytes.
+// ---------------------------------------------------------------------------
+
+/// kind 0 = profile photo (at most one per borrower), 1 = document.
+@TableIndex(name: 'idx_bfiles_borrower', columns: {#borrowerId, #kind})
+class BorrowerFiles extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get borrowerId => integer().references(Borrowers, #id)();
+  IntColumn get kind => integer()();
+  TextColumn get name => text().withLength(min: 1, max: 120)();
+  TextColumn get mime => text().nullable()();
+  BlobColumn get data => blob()();
+  DateTimeColumn get createdAt => dateTime()();
+}

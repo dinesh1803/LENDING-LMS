@@ -1,3 +1,5 @@
+import 'package:flutter/services.dart'
+    show FilteringTextInputFormatter, HapticFeedback, TextInputFormatter;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -46,12 +48,28 @@ class LoanDetailPage extends ConsumerWidget {
       builder: (context, snap) {
         final loan = snap.data;
         final active = loan?.status == LoanStatus.active.index;
+        final scheme = t.colorScheme;
+        final dueCount = active &&
+                loan?.monthlyPrincipalPaise != null &&
+                loan!.monthlyPrincipalPaise! > 0
+            ? (bal.principal / loan.monthlyPrincipalPaise!).ceil()
+            : null;
+        final basePrincipal = ledger
+            .where((e) =>
+                e.type == TxType.openingPrincipal.index &&
+                !reversed.contains(e.id))
+            .fold<int>(0, (s, e) => s + e.amountPaise);
+        final repaidFrac = basePrincipal > 0
+            ? (1 - bal.principal / basePrincipal).clamp(0.0, 1.0)
+            : null;
+        final liveColls = colls.where((c) => c.reversedAt == null).toList();
         return Scaffold(
           appBar: AppBar(
             title: Text('Loan #$loanId'),
             actions: [
               if (loan != null)
                 PopupMenuButton<String>(
+                  tooltip: 'More actions',
                   onSelected: (v) => _menu(context, ref, v, loan),
                   itemBuilder: (_) => [
                     if (active)
@@ -66,6 +84,11 @@ class LoanDetailPage extends ConsumerWidget {
                       ),
                     if (active)
                       const PopupMenuItem(
+                        value: 'foreclose',
+                        child: Text('Foreclose (pay off & close)'),
+                      ),
+                    if (active)
+                      const PopupMenuItem(
                         value: 'close',
                         child: Text('Close loan'),
                       ),
@@ -73,62 +96,164 @@ class LoanDetailPage extends ConsumerWidget {
                 ),
             ],
           ),
-          floatingActionButton: active
-              ? FloatingActionButton.extended(
-                  heroTag: null,
-                  onPressed: () => _collect(context, ref, bal),
-                  icon: const Icon(Icons.payments_outlined),
-                  label: const Text('Collect'),
+          bottomNavigationBar: active
+              ? SafeArea(
+                  child: Material(
+                    elevation: 8,
+                    color: scheme.surface,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            flex: 2,
+                            child: FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                minimumSize: const Size.fromHeight(52),
+                              ),
+                              onPressed: () => _collect(context, ref, bal),
+                              icon: const Icon(Icons.payments_outlined),
+                              label: const Text('Collect'),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size.fromHeight(52),
+                              ),
+                              onPressed: loan == null
+                                  ? null
+                                  : () => _menu(context, ref, 'foreclose', loan),
+                              icon: const Icon(Icons.lock_clock_outlined),
+                              label: const Text('Foreclose'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 )
               : null,
           body: ListView(
-            padding: kPagePadding.copyWith(bottom: 96),
+            padding: kPagePadding.copyWith(bottom: 24),
             children: [
               const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: FadeSlideIn(
-                      child: _Stat(
-                        'Principal',
-                        bal.principal,
-                        t.colorScheme.primary,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: FadeSlideIn(
-                      index: 1,
-                      child: _Stat(
-                        'Pending interest',
-                        bal.interest,
-                        t.colorScheme.tertiary,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              if (loan != null)
-                Card(
-                  child: ListTile(
-                    title: Text(active ? 'Active' : 'Closed'),
-                    subtitle: Text(
-                      'Started ${fmtDay(loan.startDay)} · due day ${loan.dueDay} · '
-                      'interest posted up to ${fmtDay(loan.accruedThroughDay)}',
+              FadeSlideIn(
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            if (loan != null)
+                              Chip(
+                                avatar: Icon(
+                                  active
+                                      ? Icons.check_circle_outline
+                                      : Icons.lock_outline,
+                                  size: 18,
+                                ),
+                                label: Text(active ? 'Active' : 'Closed'),
+                                visualDensity: VisualDensity.compact,
+                              ),
+                            const Spacer(),
+                            if (dueCount != null)
+                              Text(
+                                '$dueCount dues left',
+                                style: t.textTheme.labelLarge,
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _Stat(
+                                'Principal',
+                                bal.principal,
+                                scheme.primary,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: _Stat(
+                                'Pending interest',
+                                bal.interest,
+                                scheme.tertiary,
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (repaidFrac != null) ...[
+                          const SizedBox(height: 14),
+                          Semantics(
+                            label:
+                                'Principal repaid ${(repaidFrac * 100).round()} percent',
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(6),
+                              child: LinearProgressIndicator(
+                                value: repaidFrac.toDouble(),
+                                minHeight: 8,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '${(repaidFrac * 100).round()}% of ${inr(basePrincipal, compact: true)} principal repaid',
+                            style: t.textTheme.bodySmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                        if (loan != null) ...[
+                          const Divider(height: 24),
+                          if (active)
+                            _InfoRow(
+                              Icons.event_outlined,
+                              'Next due',
+                              fmtDate(_nextDue(loan.dueDay)),
+                            ),
+                          _InfoRow(
+                            Icons.play_arrow_outlined,
+                            'Started',
+                            '${fmtDay(loan.startDay)} · due day ${loan.dueDay}',
+                          ),
+                          _InfoRow(
+                            Icons.update,
+                            'Interest posted up to',
+                            fmtDay(loan.accruedThroughDay),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
                 ),
+              ),
               const SizedBox(height: 16),
               Text('Ledger', style: t.textTheme.titleMedium),
-              const SizedBox(height: 8),
+              const SizedBox(height: 4),
               if (ledger.isEmpty)
                 const EmptyState(
                   icon: Icons.receipt_long_outlined,
                   title: 'No entries',
                 ),
-              for (final (i, e) in ledger.indexed)
+              for (final (i, e) in ledger.indexed) ...[
+                if (i == 0 || _monthKey(ledger[i - 1]) != _monthKey(e))
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12, bottom: 2),
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        _monthKey(e),
+                        style: t.textTheme.labelLarge?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ),
                 FadeSlideIn(
                   index: i,
                   child: _LedgerTile(
@@ -138,10 +263,11 @@ class LoanDetailPage extends ConsumerWidget {
                         e.type == TxType.reversal.index,
                   ),
                 ),
-              if (colls.any((c) => c.reversedAt == null)) ...[
+              ],
+              if (liveColls.isNotEmpty) ...[
                 const SizedBox(height: 16),
                 Text('Collections', style: t.textTheme.titleMedium),
-                for (final c in colls.where((c) => c.reversedAt == null))
+                for (final c in liveColls)
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     title: Text(
@@ -174,6 +300,27 @@ class LoanDetailPage extends ConsumerWidget {
     );
   }
 
+  static String _monthKey(LedgerEntry e) {
+    final d = DateTime.fromMillisecondsSinceEpoch(
+      e.effectiveDay * 86400000,
+      isUtc: true,
+    );
+    return '${monthNames[d.month - 1]} ${d.year}';
+  }
+
+  static DateTime _nextDue(int dueDay) {
+    final n = DateTime.now();
+    DateTime at(int y, int m) {
+      final last = DateTime(y, m + 1, 0).day;
+      return DateTime(y, m, dueDay > last ? last : dueDay);
+    }
+
+    final today = DateTime(n.year, n.month, n.day);
+    var d = at(n.year, n.month);
+    if (d.isBefore(today)) d = at(n.year, n.month + 1);
+    return d;
+  }
+
   Future<void> _menu(
     BuildContext context,
     WidgetRef ref,
@@ -185,6 +332,8 @@ class LoanDetailPage extends ConsumerWidget {
       switch (v) {
         case 'close':
           await svc.closeLoan(loan.id);
+        case 'foreclose':
+          await _foreclose(context, ref, loan);
         case 'rate':
           final r = await _prompt(
             context,
@@ -198,6 +347,49 @@ class LoanDetailPage extends ConsumerWidget {
       }
     } catch (e) {
       if (context.mounted) showError(context, e);
+    }
+  }
+
+  Future<void> _foreclose(BuildContext context, WidgetRef ref, Loan loan) async {
+    final svc = ref.read(lendingProvider);
+    await svc.accrueAll(); // bring interest up to date before quoting
+    final b = await svc.balanceOf(loan.id);
+    if (!context.mounted) return;
+    var mode = 'Cash';
+    final ok = await showDialog<String>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, set) => AlertDialog(
+          icon: const Icon(Icons.lock_clock_outlined),
+          title: const Text('Foreclose loan'),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Principal  ${inr(b.principal)}'),
+            Text('Pending interest  ${inr(b.interest)}'),
+            const Divider(height: 20),
+            Text('Total to settle  ${inr(b.principal + b.interest)}',
+                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+            const SizedBox(height: 12),
+            Wrap(spacing: 8, children: [
+              for (final m in const ['Cash', 'UPI', 'Bank'])
+                ChoiceChip(label: Text(m), selected: mode == m, onSelected: (_) => set(() => mode = m)),
+            ]),
+            const SizedBox(height: 10),
+            const Text('Records one collection for the full amount and closes the loan. A reversal reopens it.',
+                style: TextStyle(fontSize: 12)),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(c, mode), child: const Text('Settle & close')),
+          ],
+        ),
+      ),
+    );
+    if (ok == null) return;
+    final paid = await svc.foreclose(loan.id, paymentMode: ok);
+    HapticFeedback.mediumImpact();
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Loan closed · ${inr(paid)} settled')));
     }
   }
 
@@ -287,18 +479,37 @@ class LoanDetailPage extends ConsumerWidget {
     );
     if (res == null) return;
     try {
-      await ref
-          .read(lendingProvider)
-          .collect(
-            loanId: loanId,
-            date: res.date,
-            interestPaise: res.interest,
-            principalPaise: res.principal,
-            paymentMode: res.mode,
-          );
+      final svc = ref.read(lendingProvider);
+      final id = await svc.collect(
+        loanId: loanId,
+        date: res.date,
+        interestPaise: res.interest,
+        principalPaise: res.principal,
+        paymentMode: res.mode,
+      );
+      HapticFeedback.mediumImpact();
       if (context.mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('Collection saved')));
+        final m = ScaffoldMessenger.of(context);
+        m.hideCurrentSnackBar();
+        m.showSnackBar(
+          SnackBar(
+            content: const Text('Collection saved'),
+            action: SnackBarAction(
+              label: 'Undo',
+              onPressed: () async {
+                try {
+                  // Posts reversal rows; nothing is deleted (audit trail kept).
+                  await svc.reverseCollection(
+                    id,
+                    reason: 'Undone right after saving',
+                  );
+                } catch (e) {
+                  if (context.mounted) showError(context, e);
+                }
+              },
+            ),
+          ),
+        );
       }
     } catch (e) {
       if (context.mounted) showError(context, e);
@@ -314,31 +525,60 @@ class _Stat extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              label,
-              style: t.textTheme.labelMedium?.copyWith(
-                color: t.colorScheme.onSurfaceVariant,
+    return Semantics(
+      label: '$label ${inr(value)}',
+      excludeSemantics: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: t.textTheme.labelMedium?.copyWith(
+              color: t.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 4),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: AnimatedMoney(
+              value,
+              style: t.textTheme.titleLarge?.copyWith(
+                color: color,
+                fontWeight: FontWeight.w800,
               ),
             ),
-            const SizedBox(height: 4),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              child: AnimatedMoney(
-                value,
-                style: t.textTheme.titleLarge?.copyWith(
-                  color: color,
-                  fontWeight: FontWeight.w800,
-                ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _InfoRow extends StatelessWidget {
+  const _InfoRow(this.icon, this.label, this.value);
+  final IconData icon;
+  final String label, value;
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          Icon(icon, size: 18, color: t.colorScheme.onSurfaceVariant),
+          const SizedBox(width: 8),
+          Text(label, style: t.textTheme.bodyMedium),
+          const Spacer(),
+          Flexible(
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              style: t.textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w600,
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -348,32 +588,54 @@ class _LedgerTile extends StatelessWidget {
   const _LedgerTile(this.e, {required this.struck});
   final LedgerEntry e;
   final bool struck;
+
+  static (IconData, Color Function(ColorScheme)) _look(TxType t) => switch (t) {
+    TxType.openingPrincipal => (Icons.account_balance_outlined, (c) => c.primary),
+    TxType.openingInterest => (Icons.percent, (c) => c.tertiary),
+    TxType.interestAccrual => (Icons.trending_up, (c) => c.tertiary),
+    TxType.interestCollection => (Icons.south_west, (c) => Colors.green.shade600),
+    TxType.principalRepayment => (Icons.south_west, (c) => Colors.green.shade700),
+    TxType.interestAdjustment => (Icons.tune, (c) => c.secondary),
+    TxType.principalAdjustment => (Icons.tune, (c) => c.secondary),
+    TxType.reversal => (Icons.undo, (c) => c.error),
+  };
+
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
     final type = TxType.values[e.type];
-    final isCredit =
-        type == TxType.interestCollection || type == TxType.principalRepayment;
+    final (icon, colorOf) = _look(type);
+    final color = struck ? t.colorScheme.outline : colorOf(t.colorScheme);
     final style = struck
         ? TextStyle(
             decoration: TextDecoration.lineThrough,
             color: t.colorScheme.outline,
           )
         : null;
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      dense: true,
-      leading: Icon(
-        isCredit ? Icons.south_west : Icons.north_east,
-        color: struck
-            ? t.colorScheme.outline
-            : (isCredit ? t.colorScheme.primary : t.colorScheme.tertiary),
+    final sub =
+        '${fmtDay(e.effectiveDay)}${e.note == null ? '' : ' · ${e.note}'}';
+    return Semantics(
+      label:
+          '${_typeLabels[type]}, ${inr(e.amountPaise)}, $sub${struck ? ', reversed' : ''}',
+      excludeSemantics: true,
+      child: ListTile(
+        contentPadding: EdgeInsets.zero,
+        dense: true,
+        leading: CircleAvatar(
+          radius: 16,
+          backgroundColor: color.withValues(alpha: .14),
+          child: Icon(icon, size: 18, color: color),
+        ),
+        title: Text(_typeLabels[type]!, style: style),
+        subtitle: Text(sub, style: struck ? style : null),
+        trailing: Text(
+          inr(e.amountPaise),
+          style: (style ?? const TextStyle()).copyWith(
+            fontWeight: FontWeight.w700,
+            color: struck ? t.colorScheme.outline : null,
+          ),
+        ),
       ),
-      title: Text(_typeLabels[type]!, style: style),
-      subtitle: Text(
-        '${fmtDay(e.effectiveDay)}${e.note == null ? '' : ' · ${e.note}'}',
-      ),
-      trailing: Text(inr(e.amountPaise), style: style),
     );
   }
 }
@@ -392,6 +654,10 @@ class _CollectSheet extends StatefulWidget {
   State<_CollectSheet> createState() => _CollectSheetState();
 }
 
+final List<TextInputFormatter> _moneyFormatters = [
+  FilteringTextInputFormatter.allow(RegExp(r'^\d{0,9}(\.\d{0,2})?')),
+];
+
 class _CollectSheetState extends State<_CollectSheet> {
   late final _i = TextEditingController(
     text: widget.bal.interest > 0
@@ -408,6 +674,17 @@ class _CollectSheetState extends State<_CollectSheet> {
     _i.dispose();
     _p.dispose();
     super.dispose();
+  }
+
+  static String _fmtAmt(int p) =>
+      p % 100 == 0 ? '${p ~/ 100}' : (p / 100).toStringAsFixed(2);
+
+  int _amt(TextEditingController c) {
+    try {
+      return c.text.trim().isEmpty ? 0 : rupeesToPaise(c.text);
+    } on FormatException {
+      return 0;
+    }
   }
 
   void _submit() {
@@ -466,6 +743,8 @@ class _CollectSheetState extends State<_CollectSheet> {
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
+              inputFormatters: _moneyFormatters,
+              onChanged: (_) => setState(() => _err = null),
               decoration: const InputDecoration(
                 labelText: 'Towards interest (₹)',
               ),
@@ -476,9 +755,31 @@ class _CollectSheetState extends State<_CollectSheet> {
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
+              inputFormatters: _moneyFormatters,
+              onChanged: (_) => setState(() => _err = null),
               decoration: const InputDecoration(
                 labelText: 'Towards principal (₹)',
               ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: [
+                if (widget.bal.interest > 0)
+                  ActionChip(
+                    label: const Text('Full interest'),
+                    onPressed: () => setState(
+                      () => _i.text = _fmtAmt(widget.bal.interest),
+                    ),
+                  ),
+                if (widget.bal.principal > 0)
+                  ActionChip(
+                    label: const Text('Full principal'),
+                    onPressed: () => setState(
+                      () => _p.text = _fmtAmt(widget.bal.principal),
+                    ),
+                  ),
+              ],
             ),
             const SizedBox(height: 12),
             Row(
@@ -518,13 +819,27 @@ class _CollectSheetState extends State<_CollectSheet> {
                   style: TextStyle(color: t.colorScheme.error),
                 ),
               ),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: t.colorScheme.primaryContainer.withValues(alpha: .5),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                'Receiving ${inr(_amt(_i) + _amt(_p))} · left after: interest '
+                '${inr((widget.bal.interest - _amt(_i)).clamp(0, 1 << 60))}, principal '
+                '${inr((widget.bal.principal - _amt(_p)).clamp(0, 1 << 60))}',
+                style: t.textTheme.bodySmall,
+              ),
+            ),
             const SizedBox(height: 16),
             SizedBox(
               width: double.infinity,
               child: FilledButton(
                 onPressed: _submit,
                 child: const Padding(
-                  padding: EdgeInsets.all(12),
+                  padding: EdgeInsets.all(14),
                   child: Text('Save collection'),
                 ),
               ),
@@ -629,6 +944,7 @@ class _AdjustDialogState extends State<_AdjustDialog> {
           TextField(
             controller: _amt,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: _moneyFormatters,
             decoration: const InputDecoration(labelText: 'Amount (₹)'),
           ),
           const SizedBox(height: 8),

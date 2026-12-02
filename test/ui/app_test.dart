@@ -28,14 +28,16 @@ void main() {
     await tester.pumpWidget(ProviderScope(
         overrides: [databaseProvider.overrideWithValue(db)], child: const LmsApp()));
     await settle(tester);
-    expect(find.text('Active borrowers'), findsOneWidget);
+    expect(find.textContaining(RegExp('Good (morning|afternoon|evening)')), findsOneWidget);
 
     await tester.tap(find.text('Groups').last);
     await settle(tester);
     await tester.tap(find.text('Group').last);
     await settle(tester);
     await tester.enterText(find.byType(TextField).last, 'Village 1');
+    await tester.pump();
     await tester.tap(find.text('Save'));
+    await settle(tester);
     await settle(tester);
     expect(find.text('Village 1'), findsOneWidget);
 

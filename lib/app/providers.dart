@@ -1,8 +1,12 @@
+import 'dart:typed_data';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/app_database.dart';
 import '../data/auto_backup.dart';
+import '../data/home_stats.dart';
 import '../data/lending.dart';
+import '../data/reports.dart';
 import '../data/repositories.dart';
 import '../data/tables.dart';
 
@@ -144,3 +148,35 @@ final dueFrozenProvider = FutureProvider.autoDispose<bool>((ref) async {
 final backupHealthProvider = FutureProvider.autoDispose<BackupHealth>(
   (ref) => AutoBackup().health(),
 );
+
+final borrowerFileRepoProvider = Provider(
+  (ref) => BorrowerFileRepository(ref.watch(databaseProvider)),
+);
+
+/// Profile photo bytes (null = none). Auto-disposed so scrolling a long list
+/// does not keep every photo in memory.
+final borrowerPhotoProvider = StreamProvider.autoDispose
+    .family<Uint8List?, int>(
+      (ref, id) => ref.watch(borrowerFileRepoProvider).watchPhoto(id),
+    );
+
+final borrowerDocsProvider = StreamProvider.autoDispose
+    .family<List<BorrowerDoc>, int>(
+      (ref, id) => ref.watch(borrowerFileRepoProvider).watchDocs(id),
+    );
+
+final profitSeriesProvider = FutureProvider.autoDispose<List<MonthPoint>>((ref) {
+  ref.watch(balancesProvider); // refresh when the ledger changes
+  return ReportService(ref.watch(databaseProvider)).profitSeries(months: 6);
+});
+
+final groupOutstandingProvider =
+    FutureProvider.autoDispose<List<(String, int)>>((ref) {
+      ref.watch(balancesProvider);
+      return ReportService(ref.watch(databaseProvider)).groupOutstanding();
+    });
+
+final homeStatsProvider = FutureProvider.autoDispose<HomeStats>((ref) {
+  ref.watch(balancesProvider); // refresh when the ledger changes
+  return HomeStatsService(ref.watch(databaseProvider)).load();
+});

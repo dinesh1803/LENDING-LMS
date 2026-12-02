@@ -149,13 +149,13 @@ void main() {
         throwsA(anything));
   });
 
-  test('schema v1 database upgrades to v2 without losing data', () async {
+  test('schema v1 database upgrades to the latest schema without losing data', () async {
     final dir = await Directory.systemTemp.createTemp('lms_mig');
     addTearDown(() => dir.delete(recursive: true));
     final file = File('${dir.path}/m.db');
     final a = AppDatabase(NativeDatabase(file));
     final bid = await BorrowerRepository(a).create(name: 'Old Borrower');
-    for (final t in ['loans', 'loan_rates', 'ledger_entries', 'collections', 'due_snapshots', 'app_settings']) {
+    for (final t in ['loans', 'loan_rates', 'ledger_entries', 'collections', 'due_snapshots', 'app_settings', 'borrower_files']) {
       await a.customStatement('DROP TABLE IF EXISTS $t');
     }
     await a.customStatement('PRAGMA user_version = 1');
