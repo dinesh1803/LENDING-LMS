@@ -153,7 +153,7 @@ class ImportService {
             ? 0
             : _money(get(r, 'pending interest'), 'Pending Interest');
         rate = percentToBp(get(r, 'rate %').replaceAll('%', ''));
-        if (rate <= 0) throw const FormatException('Rate must be above 0');
+        if (rate < 0) throw const FormatException('Rate cannot be negative');
         due = int.tryParse(get(r, 'due day').split('.').first) ?? 0;
         if (due < 1 || due > 31)
           throw const FormatException('Due Day must be 1 to 31');

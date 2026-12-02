@@ -226,20 +226,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     if (mounted) setState(() => _pinSet = on);
   }
 
-  Widget _section(String title, List<Widget> children) => Padding(
+  Widget _section(String title, IconData icon, List<Widget> children) => Padding(
     padding: const EdgeInsets.only(bottom: 16),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
-          child: Text(
-            title,
-            style: Theme.of(context).textTheme.titleSmall?.copyWith(
-              color: Theme.of(context).colorScheme.primary,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
+          child: IconSectionLabel(icon, title),
         ),
         Card(
           clipBehavior: Clip.antiAlias,
@@ -277,7 +271,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ),
           ),
           const SizedBox(height: 8),
-          _section('Backup', [
+          _section('Backup', Icons.cloud_done_outlined, [
             ListTile(
               leading: const Icon(Icons.cloud_upload_outlined),
               title: const Text('Create encrypted backup'),
@@ -305,7 +299,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               onTap: _busy ? null : _restore,
             ),
           ]),
-          _section('Data', [
+          _section('Data', Icons.storage_outlined, [
             ListTile(
               leading: const Icon(Icons.table_view_outlined),
               title: const Text('Import from Excel'),
@@ -314,7 +308,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               onTap: () => context.push('/import'),
             ),
           ]),
-          _section('Security', [
+          _section('Security', Icons.shield_outlined, [
             SwitchListTile(
               secondary: const Icon(Icons.lock_outline),
               title: const Text('PIN lock'),

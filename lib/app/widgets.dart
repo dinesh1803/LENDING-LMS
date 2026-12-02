@@ -212,3 +212,70 @@ void showError(BuildContext context, Object error) {
 }
 
 const kPagePadding = EdgeInsets.symmetric(horizontal: Tokens.gutter);
+
+/// Card with a soft tonal gradient surface (hero / KPI style). Additive.
+class GradientCard extends StatelessWidget {
+  const GradientCard({
+    super.key,
+    required this.child,
+    this.tint,
+    this.padding = const EdgeInsets.all(16),
+    this.onTap,
+    this.radius = Tokens.radius,
+  });
+  final Widget child;
+  final Color? tint;
+  final EdgeInsetsGeometry padding;
+  final VoidCallback? onTap;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    final r = BorderRadius.circular(radius);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: tonalGradient(s, tint: tint),
+        borderRadius: r,
+        border: Border.all(color: s.outlineVariant.withValues(alpha: .5)),
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        borderRadius: r,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(padding: padding, child: child),
+        ),
+      ),
+    );
+  }
+}
+
+/// Small icon-in-tonal-circle plus title, for section headings. Additive.
+class IconSectionLabel extends StatelessWidget {
+  const IconSectionLabel(this.icon, this.title, {super.key});
+  final IconData icon;
+  final String title;
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    return Row(
+      children: [
+        Container(
+          padding: const EdgeInsets.all(6),
+          decoration: BoxDecoration(
+            color: t.colorScheme.primaryContainer,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Icon(icon, size: 16, color: t.colorScheme.onPrimaryContainer),
+        ),
+        const SizedBox(width: 10),
+        Text(
+          title,
+          style: t.textTheme.titleSmall?.copyWith(color: t.colorScheme.primary),
+        ),
+      ],
+    );
+  }
+}

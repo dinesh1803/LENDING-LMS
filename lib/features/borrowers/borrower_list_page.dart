@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/format.dart';
+import '../../app/theme.dart';
 import '../../app/providers.dart';
 import '../../app/borrower_avatar.dart';
 import '../../app/widgets.dart';
@@ -68,6 +69,55 @@ final borrowerLoanInfoProvider =
   }
 });
 
+class _Summary {
+  const _Summary([this.withDues = 0, this.outstanding = 0, this.overdue = 0, this.maxOut = 0]);
+  final int withDues, outstanding, overdue, maxOut;
+}
+
+class _SummaryStrip extends StatelessWidget {
+  const _SummaryStrip(this.s);
+  final _Summary s;
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    Widget cell(String label, Widget value) => Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          value,
+          Text(label,
+              style: t.textTheme.labelSmall
+                  ?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+        ],
+      ),
+    );
+    final bold = t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: t.colorScheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(Tokens.radiusSm),
+          border: Border.all(color: t.colorScheme.outlineVariant.withValues(alpha: .5)),
+        ),
+        child: Row(
+          children: [
+            cell('With dues', CountUpText(s.withDues, style: bold)),
+            cell('Outstanding', Text(inr(s.outstanding, compact: true), style: bold)),
+            cell(
+              'Overdue',
+              CountUpText(s.overdue,
+                  style: bold?.copyWith(
+                      color: s.overdue > 0 ? t.colorScheme.error : null)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 enum _Quick { all, overdue, withDues }
 
 class BorrowerListPage extends ConsumerStatefulWidget {
@@ -80,6 +130,27 @@ class _State extends ConsumerState<BorrowerListPage> {
   final _scroll = ScrollController();
   final _search = TextEditingController();
   _Quick _quick = _Quick.all;
+  Map<int, BorrowerLoanInfo>? _sumFor;
+  _Summary _sum = const _Summary();
+  int _sumDay = -1;
+
+  /// O(n) once per ledger change (or day change), not per rebuild.
+  _Summary _summary(Map<int, BorrowerLoanInfo> infos, DateTime now) {
+    if (!identical(_sumFor, infos) || _sumDay != now.day) {
+      var out = 0, od = 0, mx = 0, withLoans = 0;
+      for (final i in infos.values) {
+        if (i.outstanding <= 0) continue;
+        withLoans++;
+        out += i.outstanding;
+        if (i.outstanding > mx) mx = i.outstanding;
+        if (i.overdueOn(now)) od++;
+      }
+      _sum = _Summary(withLoans, out, od, mx);
+      _sumFor = infos;
+      _sumDay = now.day;
+    }
+    return _sum;
+  }
 
   @override
   void initState() {
@@ -109,6 +180,7 @@ class _State extends ConsumerState<BorrowerListPage> {
     final archived = filter.status == BorrowerStatus.archived;
     final infos = ref.watch(borrowerLoanInfoProvider).value ?? const {};
     final now = DateTime.now();
+    final sum = _summary(infos, now);
     List<BorrowerRow> visible(List<BorrowerRow> l) => switch (_quick) {
       _Quick.all => l,
       _Quick.overdue =>
@@ -160,6 +232,7 @@ class _State extends ConsumerState<BorrowerListPage> {
               onChanged: notifier.setQuery,
             ),
           ),
+          if (!archived && sum.withDues > 0) _SummaryStrip(sum),
           SizedBox(
             height: 44,
             child: ListView(
@@ -250,6 +323,7 @@ class _State extends ConsumerState<BorrowerListPage> {
                           child: _BorrowerTile(
                             row: list[i],
                             info: infos[list[i].borrower.id],
+                            maxOutstanding: sum.maxOut,
                           ),
                         ),
                 );
@@ -275,8 +349,9 @@ class _State extends ConsumerState<BorrowerListPage> {
 }
 
 class _BorrowerTile extends StatelessWidget {
-  const _BorrowerTile({required this.row, this.info});
+  const _BorrowerTile({required this.row, this.info, this.maxOutstanding = 0});
   final BorrowerRow row;
+  final int maxOutstanding;
   final BorrowerLoanInfo? info;
 
   @override
@@ -314,14 +389,31 @@ class _BorrowerTile extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(fontWeight: FontWeight.w600),
         ),
-        subtitle: Text(
-          [
-            row.code,
-            if (row.groupName != null) row.groupName!,
-            if (b.mobile != null) b.mobile!,
-          ].join(' · '),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              [
+                row.code,
+                if (row.groupName != null) row.groupName!,
+                if (b.mobile != null) b.mobile!,
+              ].join(' · '),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            if (out > 0 && maxOutstanding > 0)
+              Padding(
+                padding: const EdgeInsets.only(top: 5),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(2),
+                  child: LinearProgressIndicator(
+                    value: (out / maxOutstanding).clamp(0.0, 1.0),
+                    minHeight: 3,
+                    color: overdue ? t.colorScheme.error : null,
+                  ),
+                ),
+              ),
+          ],
         ),
         trailing: out == 0 && next == null
             ? const Icon(Icons.chevron_right)

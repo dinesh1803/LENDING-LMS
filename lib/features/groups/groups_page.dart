@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/charts.dart';
 import '../../app/providers.dart';
 import '../../app/format.dart';
 import '../../app/widgets.dart';
@@ -113,6 +114,22 @@ class GroupsPage extends ConsumerWidget {
             : ListView(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
                 children: [
+                  if (totals.values.any((g) => g.outstanding > 0))
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: ChartCard(
+                        title: 'Share of outstanding',
+                        subtitle: inr(
+                          totals.values.fold<int>(0, (s, g) => s + g.outstanding),
+                        ),
+                        child: DonutChart(slices: [
+                          for (final g in list)
+                            if (totals[g.group.id] != null)
+                              (g.group.name, totals[g.group.id]!.outstanding),
+                          if (totals[null] != null) ('Ungrouped', totals[null]!.outstanding),
+                        ]..sort((a, b) => b.$2.compareTo(a.$2))),
+                      ),
+                    ),
                   for (var i = 0; i < list.length; i++)
                     FadeSlideIn(
                       index: i,

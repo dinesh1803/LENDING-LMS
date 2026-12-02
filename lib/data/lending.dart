@@ -177,7 +177,7 @@ class LendingService {
   }) async {
     if (dueDay < 1 || dueDay > 31)
       throw ValidationException('Due day must be 1 to 31');
-    if (rateBp <= 0) throw ValidationException('Interest rate must be above 0');
+    if (rateBp < 0) throw ValidationException('Interest rate cannot be negative');
     if (principalPaise <= 0 &&
         !(isOpeningBalance && openingInterestPaise > 0)) {
       throw ValidationException('Principal must be above 0');
@@ -284,7 +284,7 @@ class LendingService {
   /// Adds a new rate from [effective]. Past, already-accrued cycles are never
   /// rewritten, so the date must be on or after the accrued-through day.
   Future<void> changeRate(int loanId, DateTime effective, RateBp rateBp) async {
-    if (rateBp <= 0) throw ValidationException('Interest rate must be above 0');
+    if (rateBp < 0) throw ValidationException('Interest rate cannot be negative');
     await _db.transaction(() async {
       final loan = await _loan(loanId);
       final day = dayNum(effective);

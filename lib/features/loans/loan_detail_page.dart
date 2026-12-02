@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/format.dart';
 import '../../app/providers.dart';
+import '../../app/theme.dart';
 import '../../app/widgets.dart';
 import '../../core/finance/ledger.dart' show TxType;
 import '../../core/finance/money.dart';
@@ -13,6 +14,7 @@ import '../../data/lending.dart';
 import '../../data/reports.dart';
 import '../../data/tables.dart';
 import '../reports/reports_page.dart';
+import 'loan_charts.dart';
 
 const _typeLabels = {
   TxType.openingPrincipal: 'Principal',
@@ -63,6 +65,7 @@ class LoanDetailPage extends ConsumerWidget {
             ? (1 - bal.principal / basePrincipal).clamp(0.0, 1.0)
             : null;
         final liveColls = colls.where((c) => c.reversedAt == null).toList();
+    final series = LoanSeries.from(ledger);
         return Scaffold(
           appBar: AppBar(
             title: Text('Loan #$loanId'),
@@ -140,100 +143,20 @@ class LoanDetailPage extends ConsumerWidget {
             children: [
               const SizedBox(height: 8),
               FadeSlideIn(
-                child: Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            if (loan != null)
-                              Chip(
-                                avatar: Icon(
-                                  active
-                                      ? Icons.check_circle_outline
-                                      : Icons.lock_outline,
-                                  size: 18,
-                                ),
-                                label: Text(active ? 'Active' : 'Closed'),
-                                visualDensity: VisualDensity.compact,
-                              ),
-                            const Spacer(),
-                            if (dueCount != null)
-                              Text(
-                                '$dueCount dues left',
-                                style: t.textTheme.labelLarge,
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _Stat(
-                                'Principal',
-                                bal.principal,
-                                scheme.primary,
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: _Stat(
-                                'Pending interest',
-                                bal.interest,
-                                scheme.tertiary,
-                              ),
-                            ),
-                          ],
-                        ),
-                        if (repaidFrac != null) ...[
-                          const SizedBox(height: 14),
-                          Semantics(
-                            label:
-                                'Principal repaid ${(repaidFrac * 100).round()} percent',
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(6),
-                              child: LinearProgressIndicator(
-                                value: repaidFrac.toDouble(),
-                                minHeight: 8,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            '${(repaidFrac * 100).round()}% of ${inr(basePrincipal, compact: true)} principal repaid',
-                            style: t.textTheme.bodySmall?.copyWith(
-                              color: scheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                        if (loan != null) ...[
-                          const Divider(height: 24),
-                          if (active)
-                            _InfoRow(
-                              Icons.event_outlined,
-                              'Next due',
-                              fmtDate(_nextDue(loan.dueDay)),
-                            ),
-                          _InfoRow(
-                            Icons.play_arrow_outlined,
-                            'Started',
-                            '${fmtDay(loan.startDay)} · due day ${loan.dueDay}',
-                          ),
-                          _InfoRow(
-                            Icons.update,
-                            'Interest posted up to',
-                            fmtDay(loan.accruedThroughDay),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
+                child: _Hero(
+                  loan: loan,
+                  active: active,
+                  bal: bal,
+                  dueCount: dueCount,
+                  repaidFrac: repaidFrac,
+                  basePrincipal: basePrincipal,
+                  nextDue: loan != null && active ? _nextDue(loan.dueDay) : null,
                 ),
               ),
-              const SizedBox(height: 16),
-              Text('Ledger', style: t.textTheme.titleMedium),
+              const SizedBox(height: 12),
+              LoanChartsSection(series),
+              const SizedBox(height: 20),
+              _SectionTitle(Icons.receipt_long_outlined, 'Ledger'),
               const SizedBox(height: 4),
               if (ledger.isEmpty)
                 const EmptyState(
@@ -265,8 +188,9 @@ class LoanDetailPage extends ConsumerWidget {
                 ),
               ],
               if (liveColls.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                Text('Collections', style: t.textTheme.titleMedium),
+                const SizedBox(height: 20),
+                _SectionTitle(Icons.payments_outlined, 'Collections'),
+                const SizedBox(height: 4),
                 for (final c in liveColls)
                   ListTile(
                     contentPadding: EdgeInsets.zero,
@@ -517,6 +441,191 @@ class LoanDetailPage extends ConsumerWidget {
   }
 }
 
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle(this.icon, this.title);
+  final IconData icon;
+  final String title;
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    return Semantics(
+      header: true,
+      child: Row(
+        children: [
+          Icon(icon, size: 20, color: t.colorScheme.primary),
+          const SizedBox(width: 8),
+          Text(
+            title,
+            style: t.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Summary card: status, total outstanding, repaid ring, split and key dates.
+class _Hero extends StatelessWidget {
+  const _Hero({
+    required this.loan,
+    required this.active,
+    required this.bal,
+    required this.dueCount,
+    required this.repaidFrac,
+    required this.basePrincipal,
+    required this.nextDue,
+  });
+  final Loan? loan;
+  final bool active;
+  final LoanBalance bal;
+  final int? dueCount;
+  final double? repaidFrac;
+  final int basePrincipal;
+  final DateTime? nextDue;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final s = t.colorScheme;
+    final on = s.onPrimaryContainer;
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(Tokens.radius),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            s.primaryContainer,
+            Color.alphaBlend(
+              s.tertiaryContainer.withValues(alpha: .55),
+              s.primaryContainer,
+            ),
+          ],
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              if (loan != null)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: on.withValues(alpha: .12),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        active
+                            ? Icons.check_circle_outline
+                            : Icons.lock_outline,
+                        size: 16,
+                        color: on,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        active ? 'Active' : 'Closed',
+                        style: t.textTheme.labelLarge?.copyWith(color: on),
+                      ),
+                    ],
+                  ),
+                ),
+              const Spacer(),
+              if (dueCount != null)
+                Text(
+                  '$dueCount dues left',
+                  style: t.textTheme.labelLarge?.copyWith(color: on),
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: Semantics(
+                  label: 'Total outstanding ${inr(bal.total)}',
+                  excludeSemantics: true,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Total outstanding',
+                        style: t.textTheme.labelMedium?.copyWith(
+                          color: on.withValues(alpha: .75),
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: AnimatedMoney(
+                          bal.total,
+                          style: t.textTheme.headlineMedium?.copyWith(
+                            color: on,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      if (repaidFrac != null) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          'of ${inr(basePrincipal, compact: true)} lent',
+                          style: t.textTheme.bodySmall?.copyWith(
+                            color: on.withValues(alpha: .75),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              if (repaidFrac != null) ...[
+                const SizedBox(width: 12),
+                RepaidRing(fraction: repaidFrac!),
+              ],
+            ],
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Expanded(child: _Stat('Principal', bal.principal, on)),
+              const SizedBox(width: 12),
+              Expanded(child: _Stat('Pending interest', bal.interest, on)),
+            ],
+          ),
+          if (loan != null) ...[
+            Divider(height: 28, color: on.withValues(alpha: .18)),
+            if (nextDue != null)
+              _InfoRow(Icons.event_outlined, 'Next due', fmtDate(nextDue!), on),
+            _InfoRow(
+              Icons.play_arrow_outlined,
+              'Started',
+              '${fmtDay(loan!.startDay)} · due day ${loan!.dueDay}',
+              on,
+            ),
+            _InfoRow(
+              Icons.update,
+              'Interest posted up to',
+              fmtDay(loan!.accruedThroughDay),
+              on,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _Stat extends StatelessWidget {
   const _Stat(this.label, this.value, this.color);
   final String label;
@@ -534,7 +643,7 @@ class _Stat extends StatelessWidget {
           Text(
             label,
             style: t.textTheme.labelMedium?.copyWith(
-              color: t.colorScheme.onSurfaceVariant,
+              color: color.withValues(alpha: .75),
             ),
           ),
           const SizedBox(height: 4),
@@ -555,9 +664,10 @@ class _Stat extends StatelessWidget {
 }
 
 class _InfoRow extends StatelessWidget {
-  const _InfoRow(this.icon, this.label, this.value);
+  const _InfoRow(this.icon, this.label, this.value, this.color);
   final IconData icon;
   final String label, value;
+  final Color color;
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
@@ -565,9 +675,9 @@ class _InfoRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(
         children: [
-          Icon(icon, size: 18, color: t.colorScheme.onSurfaceVariant),
+          Icon(icon, size: 18, color: color.withValues(alpha: .75)),
           const SizedBox(width: 8),
-          Text(label, style: t.textTheme.bodyMedium),
+          Text(label, style: t.textTheme.bodyMedium?.copyWith(color: color)),
           const Spacer(),
           Flexible(
             child: Text(
@@ -575,6 +685,7 @@ class _InfoRow extends StatelessWidget {
               textAlign: TextAlign.end,
               style: t.textTheme.bodyMedium?.copyWith(
                 fontWeight: FontWeight.w600,
+                color: color,
               ),
             ),
           ),

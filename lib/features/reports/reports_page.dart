@@ -8,6 +8,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../app/charts.dart';
+import '../../app/format.dart';
+import 'report_charts.dart';
 import '../../app/providers.dart';
 import '../../app/widgets.dart';
 import '../../app/theme.dart';
@@ -21,24 +23,64 @@ Future<void> shareBytes(List<int> bytes, String name, String mime) async {
   );
 }
 
-class ReportsPage extends StatelessWidget {
+class ReportsPage extends ConsumerWidget {
   const ReportsPage({super.key});
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = Theme.of(context);
+    final series = ref.watch(profitSeriesProvider).value ?? const <MonthPoint>[];
+    final groups = ref.watch(groupOutstandingProvider).value ?? const <(String, int)>[];
+    final totalOut = groups.fold<int>(0, (s, e) => s + e.$2);
     var k = 0;
-    Widget tile(IconData i, String t, String s, String path) => FadeSlideIn(
-      index: k++,
-      child: Card(
-        child: Pressable(
-          child: ListTile(
-            leading: Icon(i),
-            title: Text(t),
-            subtitle: Text(s),
-            onTap: () => context.push(path),
+    Widget tile(IconData i, String title, String s, String path, {Widget? preview, String? stat}) =>
+        FadeSlideIn(
+          index: k++,
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Card(
+              clipBehavior: Clip.antiAlias,
+              child: Pressable(
+                child: InkWell(
+                  onTap: () => context.push(path),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(children: [
+                          Icon(i, color: t.colorScheme.primary),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(title, style: t.textTheme.titleMedium),
+                                Text(s,
+                                    style: t.textTheme.bodySmall?.copyWith(
+                                        color: t.colorScheme.onSurfaceVariant)),
+                              ],
+                            ),
+                          ),
+                          if (stat != null)
+                            Text(stat,
+                                style: t.textTheme.titleSmall
+                                    ?.copyWith(fontWeight: FontWeight.w700)),
+                          const SizedBox(width: 4),
+                          const Icon(Icons.chevron_right),
+                        ]),
+                        if (preview != null) ...[
+                          const SizedBox(height: 12),
+                          preview,
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ),
-        ),
-      ),
-    );
+        );
+    final last6 = series.length > 6 ? series.sublist(series.length - 6) : series;
     return Scaffold(
       appBar: AppBar(title: const Text('Reports')),
       body: ListView(
@@ -50,27 +92,32 @@ class ReportsPage extends StatelessWidget {
             'Outstanding',
             'Who owes what right now',
             '/reports/outstanding',
+            stat: totalOut > 0 ? inr(totalOut, compact: true) : null,
+            preview: ShareStrip(groups),
           ),
-          const SizedBox(height: 8),
           tile(
             Icons.payments_outlined,
             'Collections',
             'Payments received in a date range',
             '/reports/collections',
+            stat: last6.isEmpty ? null : inr(monthTotal(last6.last), compact: true),
+            preview: MiniBars([for (final p in last6) monthTotal(p)], color: t.colorScheme.tertiary),
           ),
-          const SizedBox(height: 8),
           tile(
             Icons.trending_up,
             'Interest earned',
             'Monthly profit: due vs received',
             '/reports/profit',
+            stat: last6.isEmpty ? null : inr(last6.last.received, compact: true),
+            preview: MiniBars([for (final p in last6) p.received]),
           ),
-          const SizedBox(height: 8),
           tile(
             Icons.groups_outlined,
             'Group summary',
             'Outstanding by group',
             '/reports/groups',
+            stat: groups.isEmpty ? null : '${groups.length} groups',
+            preview: ShareStrip(groups),
           ),
         ],
       ),
@@ -90,6 +137,7 @@ class ReportViewPage extends ConsumerStatefulWidget {
 class _ReportViewPageState extends ConsumerState<ReportViewPage> {
   late DateTimeRange _range;
   Future<ReportTable>? _future;
+  Future<List<CollectionBucket>>? _buckets;
 
   @override
   void initState() {
@@ -104,6 +152,9 @@ class _ReportViewPageState extends ConsumerState<ReportViewPage> {
 
   void _load() {
     final rs = ReportService(ref.read(databaseProvider));
+    if (widget.kind == 'collections') {
+      _buckets = collectionBuckets(ref.read(databaseProvider), _range.start, _range.end);
+    }
     _future = switch (widget.kind) {
       'collections' => rs.collections(_range.start, _range.end),
       'groups' => rs.byGroup(),
@@ -318,6 +369,20 @@ class _ReportViewPageState extends ConsumerState<ReportViewPage> {
                         icon: Icons.inbox_outlined,
                         title: 'Nothing to show',
                         message: 'No records match this report.',
+                      ),
+                    if (t.rows.isNotEmpty && widget.kind == 'collections')
+                      Padding(
+                        padding: kPagePadding.copyWith(bottom: 12),
+                        child: FutureBuilder<List<CollectionBucket>>(
+                          future: _buckets,
+                          builder: (_, s) => ChartCard(
+                            title: 'Collected',
+                            subtitle: (s.data?.length ?? 0) > 0 && _range.duration.inDays >= 45
+                                ? 'By month'
+                                : 'By day',
+                            child: CollectionsChart(s.data ?? const []),
+                          ),
+                        ),
                       ),
                     if (t.rows.isNotEmpty &&
                         (widget.kind == 'profit' || widget.kind == 'groups'))

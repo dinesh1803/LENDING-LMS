@@ -9,6 +9,7 @@ import '../../app/providers.dart';
 import '../../app/theme.dart';
 import '../../app/widgets.dart';
 import '../../data/auto_backup.dart';
+import 'dashboard_charts.dart';
 
 class DashboardPage extends ConsumerWidget {
   const DashboardPage({super.key});
@@ -148,8 +149,10 @@ class DashboardPage extends ConsumerWidget {
                         loading: loading,
                         icon: Icons.trending_up_rounded,
                         color: chartPalette[0],
-                        deltaPercent:
-                            _delta(hs?.profitThisMonth, hs?.profitLastMonth),
+                        deltaPercent: _delta(
+                          hs?.profitThisMonth,
+                          hs?.profitLastMonth,
+                        ),
                         caption:
                             'Last month ${inr(hs?.profitLastMonth ?? 0, compact: true)}',
                         spark: hs?.yearMonthly,
@@ -162,7 +165,10 @@ class DashboardPage extends ConsumerWidget {
                         loading: loading,
                         icon: Icons.savings_outlined,
                         color: chartPalette[1],
-                        deltaPercent: _delta(hs?.profitYear, hs?.profitLastYear),
+                        deltaPercent: _delta(
+                          hs?.profitYear,
+                          hs?.profitLastYear,
+                        ),
                         caption:
                             'Last year ${inr(hs?.profitLastYear ?? 0, compact: true)}',
                         onTap: () => context.push('/reports'),
@@ -198,7 +204,9 @@ class DashboardPage extends ConsumerWidget {
                           index: 7,
                           icon: Icons.people_outline,
                           label: 'Active borrowers',
-                          value: loading ? null : (hs?.activeBorrowers ?? borrowers),
+                          value: loading
+                              ? null
+                              : (hs?.activeBorrowers ?? borrowers),
                           onTap: () => context.go('/borrowers'),
                         ),
                       ),
@@ -216,35 +224,61 @@ class DashboardPage extends ConsumerWidget {
                     ],
                   ),
                   const SizedBox(height: 24),
-                  const SectionHeader('Profit'),
+                  const SectionHeader('Insights'),
                   const SizedBox(height: 8),
-                  ChartCard(
+                  Panel(
                     index: 9,
-                    title: 'Interest received by month',
+                    icon: Icons.speed_rounded,
+                    title: 'Collection efficiency',
+                    subtitle: 'Interest received this month vs still pending',
+                    tint: chartPalette[2],
+                    child: RadialGauge(
+                      value: hs?.collectionRate ?? 0,
+                      centerLabel:
+                          '${((hs?.collectionRate ?? 0) * 100).round()}%',
+                      caption: 'collected',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Panel(
+                    index: 10,
+                    icon: Icons.show_chart_rounded,
+                    title: 'Profit trend',
+                    subtitle:
+                        'Interest received by month, ${DateTime.now().year}',
+                    child: TrendLine(
+                      values: hs?.yearMonthly ?? const [],
+                      highlight: DateTime.now().month,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Panel(
+                    index: 11,
+                    icon: Icons.donut_large_rounded,
+                    title: 'Where the money is',
+                    subtitle: 'Principal vs interest still to collect',
+                    tint: chartPalette[1],
+                    child: SplitDonut(principal: principal, interest: interest),
+                  ),
+                  const SizedBox(height: 12),
+                  ChartCard(
+                    index: 12,
+                    title: 'Interest by month (bars)',
                     subtitle: 'Your cash profit, ${DateTime.now().year}',
                     child: YearProfitChart(
                       monthly: hs?.yearMonthly ?? const [],
                       highlightMonth: DateTime.now().month,
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  ChartCard(
-                    index: 10,
-                    title: 'Where the money is',
-                    subtitle: 'Principal vs interest still to collect',
-                    child: DonutChart(
-                      centerLabel: 'Outstanding',
-                      slices: [('Principal', principal), ('Interest', interest)],
-                    ),
-                  ),
                   if (thisMonth != null && thisMonth.due > 0) ...[
                     const SizedBox(height: 12),
                     ChartCard(
-                      index: 11,
+                      index: 12,
                       title: '${thisMonth.label} collection',
                       child: ProgressBarLabel(
                         value: thisMonth.received / thisMonth.due,
-                        left: 'Received ${inr(thisMonth.received, compact: true)}',
+                        left:
+                            'Received ${inr(thisMonth.received, compact: true)}',
                         right: 'of ${inr(thisMonth.due, compact: true)}',
                       ),
                     ),
@@ -310,45 +344,42 @@ class _StatCard extends StatelessWidget {
     return FadeSlideIn(
       index: index,
       child: Semantics(
-       button: onTap != null,
-       label: value == null ? '$label, loading' : '$label $value',
-       excludeSemantics: true,
-       child: Card(
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
+        button: onTap != null,
+        label: value == null ? '$label, loading' : '$label $value',
+        excludeSemantics: true,
+        child: GradientCard(
+          tint: alert ? t.colorScheme.error : null,
           onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(icon,
-                    color: alert ? t.colorScheme.error : t.colorScheme.primary),
-                const SizedBox(height: 10),
-                if (value != null)
-                  CountUpText(
-                    value!,
-                    style: t.textTheme.headlineSmall?.copyWith(
-                      color: alert ? t.colorScheme.error : null,
-                    ),
-                  )
-                else
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 4),
-                    child: SkeletonBox(width: 40, height: 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                icon,
+                color: alert ? t.colorScheme.error : t.colorScheme.primary,
+              ),
+              const SizedBox(height: 10),
+              if (value != null)
+                CountUpText(
+                  value!,
+                  style: t.textTheme.headlineSmall?.copyWith(
+                    color: alert ? t.colorScheme.error : null,
                   ),
-                Text(
-                  label,
-                  style: t.textTheme.bodyMedium?.copyWith(
-                    color: t.colorScheme.onSurfaceVariant,
-                  ),
+                )
+              else
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 4),
+                  child: SkeletonBox(width: 40, height: 24),
                 ),
-              ],
-            ),
+              Text(
+                label,
+                style: t.textTheme.bodyMedium?.copyWith(
+                  color: t.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
           ),
         ),
       ),
-     ),
     );
   }
 }

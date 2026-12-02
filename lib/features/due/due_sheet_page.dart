@@ -17,6 +17,7 @@ import '../../app/theme.dart';
 import '../../app/widgets.dart';
 import '../../data/reports.dart';
 import '../reports/reports_page.dart' show shareBytes;
+import 'due_charts.dart';
 
 class DueSheetPage extends ConsumerWidget {
   const DueSheetPage({super.key});
@@ -203,8 +204,15 @@ class _DueBody extends ConsumerStatefulWidget {
 
 class _DueBodyState extends ConsumerState<_DueBody> {
   String _q = '';
+  final _qc = TextEditingController();
   String _filter = 'All';
   final _collapsed = <String>{};
+
+  @override
+  void dispose() {
+    _qc.dispose();
+    super.dispose();
+  }
 
   Future<void> _quick(DueRow r) async {
     final res = await showModalBottomSheet<(int, int, String)>(
@@ -286,6 +294,20 @@ class _DueBodyState extends ConsumerState<_DueBody> {
     }
     final keys = groups.keys.toList();
     var idx = 0;
+    // Aggregates for the charts (always over the whole month, not the filter).
+    var overdueAmt = 0;
+    final byGroup = <String, (int, int)>{};
+    for (final r in all) {
+      if (_state(r) < 0) overdueAmt += r.totalDue;
+      final k = r.groupName ?? 'No group';
+      final o = byGroup[k] ?? (0, 0);
+      byGroup[k] = (o.$1 + r.interestDue, o.$2 + r.principalDue);
+    }
+    final bars = [
+      for (final e in byGroup.entries)
+        DueGroupBar(e.key, e.value.$1, e.value.$2),
+    ]..sort((a, b) => b.total.compareTo(a.total));
+    final topBars = bars.take(6).toList();
     final header = <Widget>[
       Padding(
         padding: kPagePadding,
@@ -307,6 +329,22 @@ class _DueBodyState extends ConsumerState<_DueBody> {
                     '${all.length} loans · ${groups.length} groups',
                     style: t.textTheme.bodySmall,
                   ),
+                  if (overdueAmt > 0) ...[
+                    const SizedBox(height: 10),
+                    Pressable(
+                      child: ActionChip(
+                        avatar: Icon(
+                          Icons.warning_amber_rounded,
+                          size: 18,
+                          color: t.colorScheme.error,
+                        ),
+                        label: Text(
+                          'Overdue ${inr(overdueAmt, compact: true)}',
+                        ),
+                        onPressed: () => setState(() => _filter = 'Overdue'),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 14),
                   ProgressBarLabel(
                     value: planned == 0 ? 0 : collected / planned,
@@ -321,9 +359,16 @@ class _DueBodyState extends ConsumerState<_DueBody> {
           ),
         ),
       ),
+      DueOverview(
+        collected: collected,
+        pending: total - overdueAmt,
+        overdue: overdueAmt,
+        groups: topBars,
+      ),
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
         child: TextField(
+          controller: _qc,
           decoration: const InputDecoration(
             prefixIcon: Icon(Icons.search),
             hintText: 'Search borrower',
@@ -356,11 +401,11 @@ class _DueBodyState extends ConsumerState<_DueBody> {
     ];
     return Column(
       children: [
-        ...header,
         Expanded(
           child: ListView(
             padding: const EdgeInsets.only(bottom: 24),
             children: [
+              ...header,
               if (list.isEmpty)
                 const Padding(
                   padding: EdgeInsets.all(32),
@@ -425,10 +470,11 @@ class _DueBodyState extends ConsumerState<_DueBody> {
                                         ).isNotEmpty)
                                           Text(
                                             'Interest = ${interestBreakdown(total: r.interestDue, carried: r.carriedInterest, month: ref.watch(dueMonthProvider).$2)}',
-                                            style: t.textTheme.bodySmall?.copyWith(
-                                              color: t.colorScheme.tertiary,
-                                              fontWeight: FontWeight.w600,
-                                            ),
+                                            style: t.textTheme.bodySmall
+                                                ?.copyWith(
+                                                  color: t.colorScheme.tertiary,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
                                           ),
                                       ],
                                     ),

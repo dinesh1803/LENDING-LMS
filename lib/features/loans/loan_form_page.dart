@@ -246,7 +246,7 @@ class _LoanFormPageState extends ConsumerState<LoanFormPage> {
               ),
               validator: (v) {
                 try {
-                  return percentToBp(v ?? '') > 0 ? null : 'Must be above 0';
+                  return percentToBp(v ?? '') >= 0 ? null : 'Cannot be negative';
                 } on FormatException {
                   return 'Enter a valid rate, e.g. 2 or 2.5';
                 }

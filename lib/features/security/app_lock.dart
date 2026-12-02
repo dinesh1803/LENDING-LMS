@@ -79,10 +79,16 @@ class LockScreen extends StatefulWidget {
   State<LockScreen> createState() => _LockScreenState();
 }
 
-class _LockScreenState extends State<LockScreen> {
-  final _c = TextEditingController();
+class _LockScreenState extends State<LockScreen>
+    with SingleTickerProviderStateMixin {
+  static const _maxLen = 8;
+  String _pin = '';
   String? _err;
   final _auth = LocalAuthentication();
+  late final AnimationController _shake = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 380),
+  );
 
   @override
   void initState() {
@@ -92,7 +98,7 @@ class _LockScreenState extends State<LockScreen> {
 
   @override
   void dispose() {
-    _c.dispose();
+    _shake.dispose();
     super.dispose();
   }
 
@@ -116,83 +122,170 @@ class _LockScreenState extends State<LockScreen> {
 
   bool _busy = false; // one submit at a time
 
+  void _digit(String d) {
+    if (_busy || _pin.length >= _maxLen) return;
+    setState(() {
+      _pin += d;
+      _err = null; // a new attempt starts: old error goes away
+    });
+  }
+
+  void _back() {
+    if (_busy || _pin.isEmpty) return;
+    setState(() {
+      _pin = _pin.substring(0, _pin.length - 1);
+      _err = null;
+    });
+  }
+
+  void _fail(String message) {
+    if (!mounted) return;
+    setState(() {
+      _pin = ''; // always start the next attempt from empty
+      _err = message;
+    });
+    _shake.forward(from: 0);
+  }
+
   Future<void> _submit() async {
-    if (_busy) return;
+    if (_busy || _pin.isEmpty) return;
     _busy = true;
+    final entered = _pin;
     try {
       if (await widget.store.hardStopped) {
-        _c.clear();
-        if (mounted) {
-          setState(() => _err = 'Too many wrong tries. Use device unlock below.');
-        }
+        _fail('Too many wrong tries. Use device unlock below.');
         return;
       }
-      if (await widget.store.verify(_c.text)) {
+      if (await widget.store.verify(entered)) {
         widget.onUnlock();
       } else {
         final n = await widget.store.failures;
         final wait = await widget.store.lockRemaining;
-        _c.clear();
-        if (mounted) {
-          setState(
-            () => _err = wait > Duration.zero
-                ? 'Too many wrong tries. Wait ${wait.inSeconds + 1} s, or use device unlock below.'
-                : 'Wrong PIN${n >= 3 ? ' ($n tries). Use device unlock below.' : ''}',
-          );
-        }
+        _fail(
+          wait > Duration.zero
+              ? 'Too many wrong tries. Wait ${wait.inSeconds + 1} s, or use device unlock below.'
+              : 'Wrong PIN${n >= 3 ? ' ($n tries). Use device unlock below.' : ''}',
+        );
       }
     } on PlatformException {
-      if (mounted) {
-        setState(() => _err = 'Secure storage unavailable. Try again, or use device unlock.');
-      }
+      _fail('Secure storage unavailable. Try again, or use device unlock.');
     } finally {
       _busy = false;
     }
   }
 
+  Widget _key(Widget child, VoidCallback? onTap, {Key? key}) {
+    return Padding(
+      padding: const EdgeInsets.all(6),
+      child: SizedBox(
+        width: 72,
+        height: 60,
+        child: FilledButton.tonal(
+          key: key,
+          style: FilledButton.styleFrom(
+            padding: EdgeInsets.zero,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          ),
+          onPressed: onTap,
+          child: child,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
+    final scheme = t.colorScheme;
+    Widget digit(String d) => _key(
+      Text(d, style: t.textTheme.headlineSmall),
+      () => _digit(d),
+      key: ValueKey('pin-$d'),
+    );
     return Material(
-      color: t.colorScheme.surface,
+      color: scheme.surface,
       child: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(32),
+            padding: const EdgeInsets.all(24),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 320),
+              constraints: const BoxConstraints(maxWidth: 340),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(
-                    Icons.lock_outline,
-                    size: 48,
-                    color: t.colorScheme.primary,
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: scheme.primaryContainer,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(Icons.lock_outline, size: 36, color: scheme.onPrimaryContainer),
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 14),
                   Text('Enter PIN', style: t.textTheme.titleLarge),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: _c,
-                    autofocus: true,
-                    obscureText: true,
-                    textAlign: TextAlign.center,
-                    keyboardType: TextInputType.number,
-                    maxLength: 8,
-                    decoration: InputDecoration(
-                      errorText: _err,
-                      counterText: '',
+                  const SizedBox(height: 18),
+                  AnimatedBuilder(
+                    animation: _shake,
+                    builder: (_, child) => Transform.translate(
+                      offset: Offset(
+                        (1 - _shake.value) * 10 * (_shake.isAnimating ? (((_shake.value * 12).floor().isEven) ? 1 : -1) : 0),
+                        0,
+                      ),
+                      child: child,
                     ),
-                    onSubmitted: (_) => _submit(),
+                    child: SizedBox(
+                      height: 20,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          for (var i = 0; i < (_pin.length < 4 ? 4 : _pin.length); i++)
+                            AnimatedContainer(
+                              duration: const Duration(milliseconds: 150),
+                              margin: const EdgeInsets.symmetric(horizontal: 7),
+                              width: 14,
+                              height: 14,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: i < _pin.length ? scheme.primary : Colors.transparent,
+                                border: Border.all(
+                                  color: _err != null ? scheme.error : scheme.outline,
+                                  width: 1.6,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
                   ),
-                  const SizedBox(height: 12),
                   SizedBox(
-                    width: double.infinity,
-                    child: FilledButton(
-                      onPressed: _submit,
-                      child: const Text('Unlock'),
+                    height: 44,
+                    child: Center(
+                      child: Text(
+                        _err ?? '',
+                        key: const ValueKey('pin-error'),
+                        textAlign: TextAlign.center,
+                        style: t.textTheme.bodySmall?.copyWith(color: scheme.error),
+                      ),
                     ),
                   ),
+                  for (final row in const [
+                    ['1', '2', '3'],
+                    ['4', '5', '6'],
+                    ['7', '8', '9'],
+                  ])
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [for (final d in row) digit(d)],
+                    ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      _key(const Icon(Icons.backspace_outlined), _back, key: const ValueKey('pin-back')),
+                      digit('0'),
+                      _key(const Icon(Icons.check), _submit, key: const ValueKey('pin-ok')),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
                   TextButton.icon(
                     onPressed: _device,
                     icon: const Icon(Icons.fingerprint),
